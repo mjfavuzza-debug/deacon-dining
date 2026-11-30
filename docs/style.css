@@ -160,6 +160,8 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 14px 48px; }
 .msg.bot.wide { max-width: 100%; width: 100%; background: transparent; padding: 6px 0 0; }
 .msg .logged { display: block; font-size: 13.5px; margin-top: 5px; padding-left: 20px; position: relative; color: #2f3329; }
 .msg .logged::before { content: ""; position: absolute; left: 2px; top: 5px; width: 10px; height: 5px; border-left: 2.5px solid var(--leaf); border-bottom: 2.5px solid var(--leaf); transform: rotate(-45deg); }
+.msg .logged.miss { color: #7a3b16; }
+.msg .logged.miss::before { border: 0; transform: none; width: 8px; height: 8px; top: 6px; left: 3px; border-radius: 50%; background: var(--tomato); }
 .typing { color: var(--muted); }
 .chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0; }
 .chips button { background: var(--white); color: var(--ink); border: 1.5px solid var(--line); padding: 6px 13px; font-size: 14px; font-weight: 400; }

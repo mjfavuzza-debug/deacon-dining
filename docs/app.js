@@ -198,7 +198,7 @@
     box.innerHTML = chat.map((m) => {
       let html = '';
       if (m.text || (m.notes && m.notes.length)) {
-        html += '<div class="msg ' + m.who + (m.typing ? ' typing' : '') + '">' + esc(m.text) + (m.notes || []).map((n) => '<span class="logged">' + esc(n) + '</span>').join('') + '</div>';
+        html += '<div class="msg ' + m.who + (m.typing ? ' typing' : '') + '">' + esc(m.text) + (m.notes || []).map((n) => '<span class="logged' + (/^(Skipped|I need|Nothing)/.test(n) ? ' miss' : '') + '">' + esc(n) + '</span>').join('') + '</div>';
       }
       if (m.cards && m.cards.length) html += '<div class="msg bot wide">' + m.cards.map((id, i) => plateHTML(id, { mini: true, top: m.rank && i === 0 })).join('') + '</div>';
       return html;
