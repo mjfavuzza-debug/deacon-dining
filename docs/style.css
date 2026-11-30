@@ -79,9 +79,11 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 14px 48px; }
 .cols { display: grid; gap: 18px; }
 .col-main { display: contents; }
 #pick { order: 1; min-width: 0; }
-.col-chat { order: 2; min-width: 0; }
-#logged { order: 3; }
-.col-main > .panel:last-child { order: 4; }
+#plan { order: 2; }
+.col-chat { order: 3; min-width: 0; }
+#logged { order: 4; }
+#trends { order: 5; }
+#menus { order: 6; }
 .panel { background: var(--white); border-radius: 20px; padding: 18px; }
 .banner { background: #fff1cf; color: #5c4208; border-radius: 14px; padding: 11px 15px; font-size: 14px; margin-bottom: 16px; }
 @media (min-width: 960px) {
@@ -123,8 +125,13 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 14px 48px; }
 .note { color: var(--muted); font-size: 14px; margin: 6px 2px 0; }
 
 /* likes and dislikes */
-.taste { display: inline-flex; gap: 2px; flex: none; align-self: center; }
+.taste { display: inline-flex; gap: 0; flex: none; align-self: center; margin-left: 2px; }
 .taste button { background: transparent; color: #a9ae9f; padding: 4px; border-radius: 8px; line-height: 0; }
+@media (hover: hover) {
+  .plate li .taste, .item .taste { opacity: 0; transition: opacity 0.15s; }
+  .plate li:hover .taste, .plate li:focus-within .taste, .item:hover .taste, .item:focus-within .taste, .taste .t-up.on { opacity: 1; }
+  .plate li .taste:has(.on) { opacity: 1; }
+}
 .taste button:hover { background: var(--tray); color: var(--ink); }
 .taste .t-up.on { color: var(--leaf); }
 .taste .t-down svg { transform: scaleY(-1); }
@@ -182,10 +189,10 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 14px 48px; }
 .tl .plate { margin: 0; }
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 @media (max-width: 640px) {
-  .timeline::before { left: 50px; }
-  .tl { grid-template-columns: 44px 1fr; gap: 16px; }
-  .tl::before { left: 45px; }
-  .tl time { font-size: 12.5px; }
+  .timeline::before { left: 60px; }
+  .tl { grid-template-columns: 54px 1fr; gap: 16px; }
+  .tl::before { left: 55px; }
+  .tl time { font-size: 12px; letter-spacing: -0.2px; }
 }
 
 /* ---------- trends ---------- */
@@ -235,6 +242,9 @@ footer { color: var(--muted); font-size: 13px; padding: 18px 4px 0; max-width: 7
 footer a { color: inherit; }
 
 @media (max-width: 640px) {
+  .plate li { flex-wrap: wrap; }
+  .plate li .what { flex: 1 1 60%; }
+  .plate li .lead { display: none; }
   .mast { padding: 12px 14px 18px; }
   .mast-date { display: none; }
   .mast-row { justify-content: space-between; }

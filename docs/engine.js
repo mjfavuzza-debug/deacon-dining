@@ -325,7 +325,7 @@
       const plate = buildPlate(menu, am.meal, target, state.prefs, { seed: (opts.seed || 1) + loc.id.length * 7, avoidIds: opts.avoidIds, kind: loc.kind });
       if (!plate) continue;
       let score = plate.score;
-      if (am.status === 'open') score += 0.3;
+      if (am.status === 'open') score += 1; // somewhere you can eat now beats a better plate later
       if (loc.kind !== 'hall') score -= 0.1;
       out.push({ loc, meal: am.meal, status: am.status, plate, score, target });
     }
