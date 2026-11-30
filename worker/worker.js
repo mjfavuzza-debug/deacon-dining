@@ -16,6 +16,7 @@ const MAX_SYSTEM_CHARS = 60000; // the full menu prompt is about 30,000 characte
 const MAX_TURN_CHARS = 2000;
 const MAX_TURNS = 12;
 const PER_VISITOR_PER_HOUR = 40;
+const MAX_CALENDAR_BYTES = 4 * 1024 * 1024;
 
 // Only the Deacon Plate page may use the relay. "null" is a page opened from a file on a laptop.
 const ALLOWED_ORIGINS = ['https://mjfavuzza-debug.github.io', 'null'];
@@ -60,6 +61,25 @@ export default {
 
     let body;
     try { body = await request.json(); } catch (e) { return reply(400, { error: 'Bad request.' }, origin); }
+
+    // Calendar: fetch a Google Calendar private iCal link for the planner. Browsers can't read
+    // Google's link directly, so the relay passes it along. Only Google Calendar links are allowed,
+    // so the relay can't be used to fetch other sites. Nothing is stored.
+    if (new URL(request.url).pathname === '/calendar') {
+      const url = String(body.url || '').trim().replace(/^webcal:\/\//i, 'https://');
+      let u;
+      try { u = new URL(url); } catch (e) { return reply(400, { error: "That doesn't look like a calendar link." }, origin); }
+      if (u.protocol !== 'https:' || u.hostname !== 'calendar.google.com' || !u.pathname.startsWith('/calendar/ical/') || !u.pathname.endsWith('.ics')) {
+        return reply(400, { error: 'Use the "Secret address in iCal format" from Google Calendar settings. It starts with https://calendar.google.com/calendar/ical/' }, origin);
+      }
+      const res = await fetch(u.toString(), { headers: { 'User-Agent': 'Deacon Plate relay' } });
+      if (!res.ok) return reply(res.status === 404 ? 404 : 502, { error: res.status === 404 ? 'Google says that calendar link does not exist. Copy it again from Google Calendar settings.' : 'Google Calendar did not answer (' + res.status + ').' }, origin);
+      const ics = await res.text();
+      if (!ics.startsWith('BEGIN:VCALENDAR')) return reply(502, { error: 'That link did not return a calendar.' }, origin);
+      if (ics.length > MAX_CALENDAR_BYTES) return reply(413, { error: 'That calendar is too large to read.' }, origin);
+      return reply(200, { ics }, origin);
+    }
+
     const system = String(body.system || '');
     const turns = Array.isArray(body.turns) ? body.turns.slice(-MAX_TURNS) : [];
     if (!system.startsWith('You are Deacon Plate') || system.length > MAX_SYSTEM_CHARS || !turns.length) {

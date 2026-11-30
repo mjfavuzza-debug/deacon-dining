@@ -29,6 +29,8 @@
     <div class="col-main">
       <section id="pick" aria-label="What to get right now"></section>
 
+      <section class="panel" id="plan" aria-label="Plan for today" hidden></section>
+
       <section class="panel" id="logged" aria-label="Logged today"></section>
 
       <section class="panel" id="trends" aria-label="Menu trends"></section>
@@ -97,6 +99,18 @@
       <label>Allergens to avoid, separated by commas <input type="text" id="p-avoid" placeholder="milk, peanuts, shellfish"></label>
     </fieldset>
     <fieldset>
+      <legend>Your schedule</legend>
+      <label>Google Calendar private link
+        <input type="url" id="cal-url" autocomplete="off" placeholder="https://calendar.google.com/calendar/ical/...">
+      </label>
+      <p class="hint">In Google Calendar on a computer: Settings, click your calendar on the left, then copy "Secret address in iCal format." It stays in this browser and only passes through Deacon Plate's relay to Google.</p>
+      <label class="check"><input type="checkbox" id="w-on"> Plan a workout into my day</label>
+      <div class="grid2">
+        <label>Workout <select id="w-name"><option>Lifting</option><option>Running</option><option>Cycling</option><option>Swimming</option><option>Basketball</option><option>Yoga</option></select></label>
+        <label>Minutes <input type="number" id="w-min" min="15" max="180" step="5"></label>
+      </div>
+    </fieldset>
+    <fieldset>
       <legend>Your tastes</legend>
       <div id="tastes"></div>
     </fieldset>
@@ -128,6 +142,7 @@
 <script src="menu-data.js"></script>
 <script src="history-data.js"></script>
 <script src="engine.js"></script>
+<script src="calendar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

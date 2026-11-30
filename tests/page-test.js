@@ -11,6 +11,7 @@ const assert = require('assert');
     .replace('<script src="history-data.js"></script>', '<script>' + fs.readFileSync(dir + '/history-data.js', 'utf8') + '</script>')
     .replace('<script src="menu-data.js"></script>', '<script>' + fs.readFileSync(dir + '/menu-data.js', 'utf8') + '</script>')
     .replace('<script src="engine.js"></script>', '<script>' + fs.readFileSync(dir + '/engine.js', 'utf8') + '</script>')
+    .replace('<script src="calendar.js"></script>', '<script>' + fs.readFileSync(dir + '/calendar.js', 'utf8') + '</script>')
     .replace('<script src="app.js"></script>', '<script>' + fs.readFileSync(dir + '/app.js', 'utf8') + '</script>');
   const errors = [];
   const { VirtualConsole } = require('jsdom');
@@ -139,7 +140,9 @@ const assert = require('assert');
       w2.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
       let n = 0;
       w2.fetch = async (url, opts) => {
-        calls2.push({ url, opts }); n += 1;
+        calls2.push({ url, opts });
+        if (/\/calendar$/.test(url)) return { ok: true, status: 200, json: async () => ({ ics: 'BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:a\nSUMMARY:FYS: Fintech and Big Data\nDTSTART:20261116T190000\nDTEND:20261116T195000\nEND:VEVENT\nEND:VCALENDAR' }) };
+        n += 1;
         if (n === 1) return { ok: false, status: 503, json: async () => ({ error: 'busy' }) };
         const sys = JSON.parse(opts.body).system;
         const line = sys.split('\n').find((l) => /\|Ancho-Lime Chicken\|/.test(l));
@@ -165,6 +168,25 @@ const assert = require('assert');
   assert.ok(!/key/i.test(JSON.stringify(calls2[1].opts.headers)), 'no key is sent from the page');
   assert.ok(/Logged 2 x|Logged Ancho-Lime Chicken x2: 300 cal, 52g protein/.test(t2('#messages')), t2('#messages').slice(-300));
   console.log('RELAY  :', t2('#messages').slice(-160));
+  // plan my day with a calendar (fresh day: nothing eaten yet)
+  d2.querySelector('#open-settings').click();
+  d2.querySelector('#clear-day').click();
+  d2.querySelector('#open-settings').click();
+  d2.querySelector('#cal-url').value = 'https://calendar.google.com/calendar/ical/x/private-1/basic.ics';
+  d2.querySelector('#settings-form').dispatchEvent(new dom2.window.Event('submit', { cancelable: true }));
+  d2.querySelector('[data-plan="open"]').click();
+  await wait(100);
+  const planTxt = t2('#plan');
+  console.log('PLAN   :', planTxt.slice(0, 260));
+  assert.ok(/Planned around 1 event/.test(planTxt), planTxt);
+  assert.ok(d2.querySelector('#plan .tl.busy') && /FYS: Fintech/.test(t2('#plan .tl.busy')));
+  assert.ok(d2.querySelectorAll('#plan .tl.meal').length >= 1, 'a meal is planned');
+  const calCall = calls2.find((c) => /\/calendar$/.test(c.url));
+  assert.strictEqual(calCall.url, RELAY.replace(/\/$/, '') + '/calendar');
+  // eating the planned dinner re-plans
+  d2.querySelector('#plan [data-eat]').click();
+  await wait(30);
+  assert.ok(!/Dinner at/.test(t2('#plan')) || d2.querySelector('#plan .plate.eaten') === null, 'plan updates after eating');
   assert.deepStrictEqual(errors, [], 'page errors: ' + errors.join('\n'));
   console.log('\npage test passed');
 })().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

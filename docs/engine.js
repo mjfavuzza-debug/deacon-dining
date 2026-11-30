@@ -95,7 +95,7 @@
   // Build-your-own lines in the dining halls: fine as a protein, odd as an automatic side.
   const COMPONENT_STATION = /omelet|yogurt|deli|produce market|performance dining|pastabilities|choose your|build a bowl|veggie burger/i;
   const TREAT = /bakery|dessert|cookie|brownie|cake|ice cream|milkshake|pie\b|donut|pastry|muffin|lemonade/i;
-  const CONDIMENT = /\b(mayo|mayonnaise|sauce|dressing|ketchup|mustard|syrup|butter|jam|oil|gravy|crema|salsa|aioli|vinaigrette|preserves|marmalade|honey|nutella|cream cheese|sour cream|guacamole|queso)\b/i;
+  const CONDIMENT = /\b(mayo|mayonnaise|sauce|dressing|ketchup|mustard|syrup|butter|jam|oil|gravy|crema|salsa|aioli|vinaigrette|preserves|marmalade|honey|nutella|cream cheese|sour cream|guacamole|queso)\b|^(shredded|sliced|grated|diced) .*cheese|cheese crumbles/i;
   const VEG = /broccoli|green bean|spinach|salad|vegetable|veggie|carrot|squash|zucchini|brussels|asparagus|kale|cauliflower|\bpeas\b|greens|cucumber|tomato|cabbage|mushroom|fruit|edamame|bok choy/i;
 
   // like: true = thumbs up, false = thumbs down, null = clear
@@ -180,7 +180,7 @@
     const items = mealItems(menu, meal, prefs, opts.kind);
     const avoid = new Set(opts.avoidIds || []);
     const ADDIN = /choose your protein|proteins & more greens|dairy & protein|produce market/i;
-    const PROTEIN_WORD = /tofu|chicken|beef|pork|turkey|fish|salmon|cod|shrimp|steak|sausage|egg|tempeh|seitan|chick'n|lamb|ham\b/i;
+    const PROTEIN_WORD = /tofu|chicken|beef|pork|turkey|fish|salmon|cod|shrimp|steak|sausage|egg|tempeh|seitan|chick'n|lamb|ham\b|burger/i;
     let mains = items.filter((i) => i.role === 'main' && !(opts.kind === 'hall' && ADDIN.test(i.station) && !/grilled chicken breast/i.test(i.r.name)));
     // A side is a side: no second protein dish next to the entrée.
     const sides = items.filter((i) => i.role === 'side' && !((i.r.protein || 0) >= 7 && PROTEIN_WORD.test(i.r.name)));
@@ -235,7 +235,7 @@
         const tops = toppings.filter((x) => opts.kind !== 'hall' || x.station.toLowerCase().startsWith(area) || /top it off|handcrafted/i.test(x.station) === /build a bowl/i.test(base.station) && /top it off|handcrafted/i.test(x.station));
         if (!tops.length) continue;
         const nTop = 1 + Math.floor(rand() * 3);
-        for (let k = 0; k < nTop; k++) { const tp = pick(tops); if (!chosen.some((c) => c.id === tp.id)) chosen.push({ id: tp.id, servings: 1, item: tp }); }
+        for (let k = 0; k < nTop; k++) { const tp = pick(tops); if (!chosen.some((c) => c.id === tp.id || c.item.r.name === tp.r.name)) chosen.push({ id: tp.id, servings: 1, item: tp }); }
       } else {
         const main = likes.size && rand() < 0.35 && pool.some((m) => likes.has(m.r.name)) ? pick(pool.filter((m) => likes.has(m.r.name))) : pick(pool);
         chosen = [{ id: main.id, servings: 1, item: main }];
@@ -243,12 +243,12 @@
         if (/patty/i.test(main.r.name) && buns.length) { const b = buns.find((x) => /hamburger|burger/i.test(x.r.name)) || buns[0]; chosen.push({ id: b.id, servings: 1, item: b }); }
         if (vegs.length && rand() < 0.85) {
           const v = pick(vegs);
-          if (v.id !== main.id) chosen.push({ id: v.id, servings: 1, item: v });
+          if (v.id !== main.id && v.r.name !== main.r.name) chosen.push({ id: v.id, servings: 1, item: v });
         }
         const nSides = sides.length ? (rand() < 0.75 ? 1 : 0) + (rand() < 0.2 ? 1 : 0) : 0;
         for (let k = 0; k < nSides; k++) {
           const sd = pick(sides);
-          if (!chosen.some((c) => c.id === sd.id)) chosen.push({ id: sd.id, servings: 1, item: sd });
+          if (!chosen.some((c) => c.id === sd.id || c.item.r.name === sd.r.name)) chosen.push({ id: sd.id, servings: 1, item: sd });
         }
       }
       const { sc, t } = score(chosen, kind);
@@ -271,7 +271,7 @@
   }
 
   function newState() {
-    return { goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [], likes: [], dislikes: [] }, weightLb: null, days: {}, ai: { provider: 'relay', key: '', model: '' } };
+    return { calUrl: '', workoutPlan: { on: true, name: 'Lifting', min: 60 }, goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [], likes: [], dislikes: [] }, weightLb: null, days: {}, ai: { provider: 'relay', key: '', model: '' } };
   }
 
   function dayLog(state, now) {
@@ -316,7 +316,7 @@
   // Best plate at every place that is open (or opening later today), best first.
   function rankLocations(menu, state, now, opts) {
     opts = opts || {};
-    const target = mealTarget(state, now);
+    const target = opts.target || mealTarget(state, now);
     const out = [];
     for (const loc of menu.locations) {
       if (opts.only && opts.only !== loc.id) continue;
@@ -436,6 +436,102 @@
     };
   }
 
+  // ---------- plan the whole day ----------
+  const SLOTS = [
+    { name: 'Breakfast', from: 7 * 60, to: 11 * 60, ideal: 8 * 60 + 30, share: 0.25 },
+    { name: 'Lunch', from: 11 * 60, to: 15 * 60, ideal: 12 * 60 + 30, share: 0.35 },
+    { name: 'Dinner', from: 16 * 60 + 30, to: 21 * 60, ideal: 18 * 60 + 30, share: 0.4 },
+  ];
+  const MEAL_MIN = 40;
+
+  function overlaps(a0, a1, blocks) { return blocks.some((b) => a0 < b.end && b.start < a1); }
+  function atMinute(now, mins) { return new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.floor(mins / 60), mins % 60); }
+
+  // busy: [{start, end, title}] in minutes. opts: {workout: true|false, workoutName, workoutMin, seed}
+  function planDay(menu, state, now, busy, opts) {
+    opts = opts || {};
+    busy = (busy || []).slice();
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    const log = dayLog(state, now);
+    const notes = [];
+    const eatenIn = (slot) => log.filter((e) => e.type === 'food').filter((e) => { const d = new Date(e.t); const m = d.getHours() * 60 + d.getMinutes(); return m >= slot.from - 60 && m < slot.to + 60; }).reduce((t, e) => t + e.cal, 0);
+    const slots = SLOTS.filter((sl) => sl.to - 20 > nowMin && eatenIn(sl) < 250);
+    const taken = busy.slice();
+
+    // 1. A time for each meal: the free 40 minutes closest to the usual time.
+    const meals = [];
+    for (const sl of slots) {
+      let best = null;
+      const startFrom = Math.max(sl.from, Math.ceil((nowMin + 5) / 15) * 15);
+      for (let t = startFrom; t + MEAL_MIN <= sl.to + 30; t += 15) {
+        if (overlaps(t, t + MEAL_MIN, taken)) continue;
+        const d = Math.abs(t - sl.ideal);
+        if (!best || d < best.d) best = { t, d };
+      }
+      if (!best) {
+        for (let t = startFrom; t + 20 <= sl.to; t += 5) if (!overlaps(t, t + 20, taken)) { best = { t, d: 0, quick: true }; break; }
+      }
+      if (!best) { notes.push('No free time for ' + sl.name.toLowerCase() + ' between classes. Grab something to go.'); continue; }
+      const m = { slot: sl, start: best.t, end: best.t + (best.quick ? 20 : MEAL_MIN), quick: !!best.quick };
+      meals.push(m);
+      taken.push(m);
+    }
+
+    // 2. A workout: a free hour, at least 75 minutes after eating and 45 before the next meal, ideally late afternoon.
+    let workout = null;
+    const alreadyMoved = log.some((e) => e.type === 'exercise');
+    const wMin = opts.workoutMin || 60;
+    if (opts.workout !== false && !alreadyMoved) {
+      const eatTimes = meals.map((m) => m.start).concat(log.filter((e) => e.type === 'food').map((e) => { const d = new Date(e.t); return d.getHours() * 60 + d.getMinutes(); }));
+      let best = null;
+      for (let t = Math.max(7 * 60, Math.ceil((nowMin + 10) / 15) * 15); t + wMin <= 21 * 60 + 30; t += 15) {
+        if (overlaps(t - 10, t + wMin + 10, taken)) continue;
+        const sinceMeal = Math.min(...eatTimes.filter((x) => x <= t).map((x) => t - x), 999);
+        const untilMeal = Math.min(...meals.map((m) => m.start).filter((x) => x >= t + wMin).map((x) => x - (t + wMin)), 999);
+        if (sinceMeal < 75 || untilMeal < 45) continue;
+        const d = Math.abs(t - 16 * 60);
+        if (!best || d < best.d) best = { t, d };
+      }
+      if (best) {
+        const name = opts.workoutName || 'Lifting';
+        workout = { start: best.t, end: best.t + wMin, name, burn: estimateBurn(name, wMin, state.weightLb) };
+        taken.push(workout);
+      } else notes.push('No free hour for a workout today.');
+    }
+
+    // 3. Food for each meal: split what is left of today's goals, leaning toward protein after the workout.
+    const t = dayTotals(state, now);
+    const calLeft = t.left + (workout ? workout.burn : 0);
+    const shareSum = meals.reduce((a, m) => a + m.slot.share, 0) || 1;
+    let seed = opts.seed || 1;
+    const planned = zero();
+    for (const m of meals) {
+      const after = workout && m.start >= workout.end;
+      const cal = Math.round(Math.min(1100, Math.max(m.quick ? 250 : 350, calLeft * (m.slot.share / shareSum))));
+      const protein = Math.round(Math.max(20, (t.proteinLeft * (m.slot.share / shareSum)) + (after ? 10 : 0)));
+      const target = { cal, protein, proteinWeight: after || state.mode === 'high-protein' ? 1.4 : 0.8 };
+      const when = atMinute(now, m.start + 5);
+      const ranked = rankLocations(menu, state, when, { seed: seed++, target }).filter((r) => r.status === 'open');
+      if (!ranked.length) { notes.push('Nothing I track is open for ' + m.slot.name.toLowerCase() + ' at that time.'); continue; }
+      m.loc = ranked[0].loc;
+      m.meal = ranked[0].meal;
+      m.plate = ranked[0].plate;
+      m.target = target;
+      m.afterWorkout = !!after;
+      addTotals(planned, { cal: m.plate.totals.cal, protein: m.plate.totals.protein, carbs: m.plate.totals.carbs, fat: m.plate.totals.fat }, 1);
+    }
+
+    const items = busy.map((b) => ({ type: 'busy', start: b.start, end: b.end, title: b.title }))
+      .concat(meals.filter((m) => m.plate).map((m) => ({ type: 'meal', start: m.start, end: m.end, title: m.slot.name, quick: m.quick, loc: m.loc, meal: m.meal, plate: m.plate, target: m.target, afterWorkout: m.afterWorkout })))
+      .concat(workout ? [{ type: 'workout', start: workout.start, end: workout.end, title: workout.name, burn: workout.burn }] : [])
+      .filter((x) => x.end > nowMin)
+      .sort((a, b) => a.start - b.start);
+    return {
+      items, notes,
+      totals: { eaten: t.eaten.cal + Math.round(planned.cal), goal: state.goals.cal + t.burned + (workout ? workout.burn : 0), protein: t.eaten.protein + Math.round(planned.protein), proteinGoal: state.goals.protein },
+    };
+  }
+
   // ---------- exercise ----------
   const MET = [
     [/run|jog|sprint/i, 9.8], [/lift|weights|gym|strength/i, 5], [/basketball|hoop/i, 7], [/soccer|football/i, 8],
@@ -522,6 +618,8 @@
           items.push({ id: ref.id, servings: s, name: r.name, station: ref.station || '', serving: r.serving, cal: Math.round(r.cal * s), protein: Math.round((r.protein || 0) * s) });
         }
         if (items.length) res.plates.push({ locName, title: a.title || '', plate: { items, totals: round(t) } });
+      } else if (a.type === 'plan_day') {
+        res.planDay = true;
       } else if (a.type === 'recommend') {
         res.recommend = a.loc || true;
       }
@@ -572,6 +670,7 @@
       '{"type":"log_custom","name":"...","cal":0,"protein":0,"carbs":0,"fat":0}  for food not on the menu. Use your best estimate and say it is an estimate.',
       '{"type":"log_exercise","name":"...","minutes":0,"calories":0}  when they mention a workout. Use the calories they give. If they give none, send calories 0 with the minutes and the app estimates.',
       '{"type":"suggest_plate","title":"...","items":[{"n":<menu number>,"servings":1}]}  to propose a specific meal from ONE location. The app shows it as a card with an "I ate this" button.',
+      '{"type":"plan_day"}  when the student asks to plan their day, their meals for the day, or when to eat and work out around class. The app builds the plan from their calendar and today\'s menus and shows it.',
       '{"type":"recommend"}  to have the app pick the best hall and plate with its own math. Use this for a plain "where should I eat?".',
       '{"type":"set_goals","cal":0,"protein":0,"carbs":0,"fat":0}  only when the student states a goal.',
       '{"type":"set_mode","mode":"balanced|high-protein|lighter"}',
@@ -656,7 +755,7 @@
     return { reply, actions, index };
   }
 
-  const Engine = { setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
+  const Engine = { planDay, setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.Engine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

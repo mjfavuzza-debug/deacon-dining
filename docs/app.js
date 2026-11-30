@@ -177,7 +177,8 @@
   function newPick() { pickId = pickCards(pickLoc, 1)[0] || null; drawPick(); }
   function drawPick() {
     const target = E.mealTarget(state, now());
-    const head = '<div class="pick-head"><h2>' + (pickLoc ? 'What to get here' : 'Where to eat right now') + '</h2><p>Aiming for about ' + target.cal + ' cal and at least ' + target.protein + 'g protein' + (state.mode !== 'balanced' ? ', ' + esc(state.mode.replace('-', ' ')) : '') + '</p></div>';
+    const head = '<div class="pick-head"><div><h2>' + (pickLoc ? 'What to get here' : 'Where to eat right now') + '</h2><p>Aiming for about ' + target.cal + ' cal and at least ' + target.protein + 'g protein' + (state.mode !== 'balanced' ? ', ' + esc(state.mode.replace('-', ' ')) : '') + '</p></div>' +
+      '<button class="plan-btn" data-plan="open">' + (planOpen ? 'Update my day plan' : 'Plan my whole day') + '</button></div>';
     if (!pickId) {
       $('#pick').innerHTML = head + '<div class="panel"><p class="empty">' + (pickLoc ? 'Nothing here fits your food preferences right now. Tap another place above.' : 'Everything is closed for the rest of today. Check back in the morning.') + '</p></div>';
       return;
@@ -363,10 +364,65 @@
         ? '\n' + c.locName + ': ' + c.plate.items.map((i) => (i.servings !== 1 ? i.servings + ' x ' : '') + i.name).join(', ') + ' (' + c.plate.totals.cal + ' cal, ' + c.plate.totals.protein + 'g protein). It is on the ticket, with a shuffle button if you want something else.'
         : '\nEverything I track is closed for the rest of today.';
     }
+    if (res.planDay) { openPlan(true); pickLine += '\nYour plan for the rest of today is up top.'; } else if (planOpen) renderPlan();
     const logged = (out.actions || []).some((a) => /^log_|undo/.test(a.type));
     say('bot', (out.reply || (res.notes.length ? 'Done.' : 'Okay.')) + pickLine + (logged ? '\n' + leftLine() : ''), { notes: res.notes, cards: cardIds });
     busy = false;
     $('#send').disabled = false;
+  }
+
+  // ---------- plan the whole day ----------
+  let planOpen = false;
+  let planSeed = 1;
+  let calCache = null; // { url, at, events, error }
+
+  async function loadCalendar(force) {
+    if (!state.calUrl) return { events: [], none: true };
+    if (!RELAY_URL) return { events: [], error: 'The calendar needs the shared relay, which is not set up.' };
+    if (!force && calCache && calCache.url === state.calUrl && Date.now() - calCache.at < 30 * 60000) return calCache;
+    try {
+      const res = await fetch(RELAY_URL.replace(/\/+$/, '') + '/calendar', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: state.calUrl }) });
+      const j = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(j.error || 'The calendar could not be read (' + res.status + ').');
+      calCache = { url: state.calUrl, at: Date.now(), events: window.Cal.parseEvents(j.ics || '') };
+    } catch (e) {
+      calCache = { url: state.calUrl, at: Date.now(), events: [], error: e.message || "Couldn't reach your calendar." };
+    }
+    return calCache;
+  }
+
+  async function openPlan(reseed) {
+    planOpen = true;
+    if (reseed) planSeed += 1;
+    const box = $('#plan');
+    box.hidden = false;
+    if (!box.innerHTML) box.innerHTML = '<p class="note">Reading your day...</p>';
+    const cal = await loadCalendar(false);
+    renderPlan(cal);
+    drawPick();
+  }
+
+  function renderPlan(cal) {
+    cal = cal || calCache || { events: [], none: !state.calUrl };
+    const busyToday = window.Cal ? window.Cal.busyOn(cal.events || [], now()) : [];
+    const wo = state.workoutPlan || { on: true, name: 'Lifting', min: 60 };
+    const p = E.planDay(MENU, state, now(), busyToday, { workout: wo.on, workoutName: wo.name, workoutMin: wo.min, seed: planSeed });
+    const clock = (m) => E.fmtClock(m);
+    let calLine;
+    if (cal.error) calLine = '<p class="plan-warn">' + esc(cal.error) + ' Planned without your classes. You can fix the link in settings.</p>';
+    else if (cal.none) calLine = '<p class="note">Add your Google Calendar in settings and I will plan around your classes.</p>';
+    else calLine = '<p class="note">Planned around ' + (busyToday.length ? busyToday.length + (busyToday.length === 1 ? ' event' : ' events') + ' on your calendar today' : 'your calendar (nothing else on it today)') + '.</p>';
+    const rows = p.items.map((it) => {
+      if (it.type === 'busy') return '<li class="tl busy"><time>' + clock(it.start) + '</time><div class="tl-block"><b>' + esc(it.title) + '</b><span>until ' + clock(it.end) + '</span></div></li>';
+      if (it.type === 'workout') return '<li class="tl workout"><time>' + clock(it.start) + '</time><div class="tl-block"><b>Workout: ' + esc(it.title.toLowerCase()) + ', ' + Math.round((it.end - it.start)) + ' min</b><span>About ' + it.burn + ' cal burned, added to your budget. The next meal leans toward protein.</span></div></li>';
+      const id = registerCard({ locId: it.loc.id, locName: it.loc.name, title: it.title + ' at ' + it.loc.name, sub: clock(it.start) + (it.quick ? ', a quick one between classes' : '') + (it.afterWorkout ? ', after your workout' : ''), plate: it.plate, shuffle: false, planned: true });
+      return '<li class="tl meal"><time>' + clock(it.start) + '</time><div>' + plateHTML(id, { mini: true }) + '</div></li>';
+    }).join('');
+    const t = p.totals;
+    $('#plan').innerHTML = '<div class="pick-head"><div><h2>Your day</h2><p>With this plan: ' + t.eaten.toLocaleString('en-US') + ' of ' + t.goal.toLocaleString('en-US') + ' cal, ' + t.protein + ' of ' + t.proteinGoal + 'g protein</p></div>' +
+      '<span class="row"><button class="quiet dark small" data-plan="again">Try another plan</button><button class="quiet dark small" data-plan="close">Close</button></span></div>' +
+      calLine + (p.items.length ? '<ol class="timeline">' + rows + '</ol>' : '<p class="empty">Nothing left to plan today. Check back tomorrow morning.</p>') +
+      p.notes.map((n) => '<p class="note">' + esc(n) + '</p>').join('');
   }
 
   // ---------- browse ----------
@@ -406,6 +462,9 @@
     $('#p-diet').value = state.prefs.diet; $('#p-pork').checked = !!state.prefs.noPork; $('#p-gluten').checked = !!state.prefs.noGluten; $('#p-avoid').value = (state.prefs.avoid || []).join(', ');
     $('#ai-provider').value = state.ai.provider; $('#ai-key').value = state.ai.key || ''; $('#ai-model').value = state.ai.model || '';
     $('#ai-model').placeholder = DEFAULT_MODEL[state.ai.provider] || '';
+    $('#cal-url').value = state.calUrl || '';
+    const wo = state.workoutPlan || { on: true, name: 'Lifting', min: 60 };
+    $('#w-on').checked = wo.on; $('#w-name').value = wo.name; $('#w-min').value = wo.min;
     showKeyFields();
     renderTastes();
     $('#settings').showModal();
@@ -419,8 +478,13 @@
     state.weightLb = parseFloat($('#s-weight').value) || null;
     state.prefs = { likes: state.prefs.likes || [], dislikes: state.prefs.dislikes || [], diet: $('#p-diet').value, noPork: $('#p-pork').checked, noGluten: $('#p-gluten').checked, avoid: $('#p-avoid').value.split(',').map((s) => s.trim()).filter(Boolean) };
     state.ai = { provider: $('#ai-provider').value, key: $('#ai-key').value.trim(), model: $('#ai-model').value.trim() };
+    const newCal = $('#cal-url').value.trim();
+    if (newCal !== (state.calUrl || '')) calCache = null;
+    state.calUrl = newCal;
+    state.workoutPlan = { on: $('#w-on').checked, name: $('#w-name').value, min: n('#w-min', 15, 180, 60) };
     save();
     refreshAll();
+    if (planOpen) openPlan(false);
   }
 
   function renderTastes() {
@@ -451,6 +515,11 @@
   document.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t) return;
+    if (t.dataset.plan) {
+      if (t.dataset.plan === 'close') { planOpen = false; $('#plan').hidden = true; drawPick(); }
+      else { openPlan(t.dataset.plan === 'again'); if (t.dataset.plan === 'open' && $('#plan').scrollIntoView) $('#plan').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      return;
+    }
     if (t.dataset.like !== undefined || t.dataset.dislike !== undefined) {
       const name = t.dataset.like !== undefined ? t.dataset.like : t.dataset.dislike;
       const up = t.dataset.like !== undefined;
@@ -486,6 +555,7 @@
       const fromChat = !!t.closest('#messages');
       if (!fromChat) drawPick();
       c.justEaten = fromChat;
+      if (planOpen) renderPlan();
       say('bot', 'Logged the ' + c.locName + ' plate: ' + c.plate.totals.cal + ' cal, ' + c.plate.totals.protein + 'g protein.\n' + leftLine());
       renderToday();
       if (fromChat) newPick();

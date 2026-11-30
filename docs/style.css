@@ -161,6 +161,33 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 14px 48px; }
 .chat-form input { flex: 1; border-radius: 999px; padding-left: 16px; }
 .hint { color: var(--muted); font-size: 13px; margin: 10px 2px 0; }
 
+/* ---------- day plan ---------- */
+.pick-head { align-items: flex-start; }
+.plan-btn { background: var(--gold); flex: none; }
+.plan-btn:hover { background: #8e7024; }
+#plan .pick-head h2 { margin: 0; }
+#plan .pick-head p { margin: 2px 0 0; color: var(--muted); font-size: 14px; text-align: left; }
+.plan-warn { background: #fff1cf; color: #5c4208; border-radius: 10px; padding: 8px 12px; font-size: 14px; }
+.timeline { list-style: none; margin: 12px 0 0; padding: 0; position: relative; }
+.timeline::before { content: ""; position: absolute; left: 66px; top: 8px; bottom: 8px; width: 2px; background: var(--tray-deep); }
+.tl { display: grid; grid-template-columns: 58px 1fr; gap: 20px; align-items: start; padding: 6px 0; position: relative; }
+.tl::before { content: ""; position: absolute; left: 61px; top: 14px; width: 12px; height: 12px; border-radius: 50%; background: var(--white); border: 2.5px solid var(--tray-deep); }
+.tl.meal::before { border-color: var(--gold); background: var(--gold); }
+.tl.workout::before { border-color: var(--leaf); background: var(--leaf); }
+.tl time { font-weight: 800; font-size: 14px; text-align: right; padding-top: 8px; white-space: nowrap; }
+.tl-block { border-radius: 12px; padding: 9px 13px; background: var(--tray); }
+.tl-block b { display: block; }
+.tl-block span { color: var(--muted); font-size: 13.5px; }
+.tl.workout .tl-block { background: #e3efe7; }
+.tl .plate { margin: 0; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+@media (max-width: 640px) {
+  .timeline::before { left: 50px; }
+  .tl { grid-template-columns: 44px 1fr; gap: 16px; }
+  .tl::before { left: 45px; }
+  .tl time { font-size: 12.5px; }
+}
+
 /* ---------- trends ---------- */
 .trend-lead { font-size: 19px; margin: 0 0 10px; max-width: 46ch; }
 .chart svg { width: 100%; height: auto; display: block; }

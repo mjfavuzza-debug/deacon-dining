@@ -32,4 +32,16 @@ globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: '
 const empty = await worker.fetch(req(good, ORIGIN, '6.6.6.6'), env);
 assert.strictEqual(empty.status, 502, 'an empty answer is reported, not passed on as blank');
 assert.match((await empty.json()).error, /ran out of room/);
+// calendar route
+const calReq = (url, ip) => new Request('https://relay.test/calendar', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'CF-Connecting-IP': ip }, body: JSON.stringify({ url }) });
+let fetched = null;
+globalThis.fetch = async (u) => { fetched = u; return new Response('BEGIN:VCALENDAR\nEND:VCALENDAR', { status: 200 }); };
+const good1 = await worker.fetch(calReq('https://calendar.google.com/calendar/ical/abc%40group.calendar.google.com/private-123/basic.ics', '7.7.7.1'), env);
+assert.strictEqual(good1.status, 200);
+assert.match((await good1.json()).ics, /^BEGIN:VCALENDAR/);
+assert.strictEqual((await worker.fetch(calReq('webcal://calendar.google.com/calendar/ical/x/private-1/basic.ics', '7.7.7.2'), env)).status, 200);
+fetched = null;
+assert.strictEqual((await worker.fetch(calReq('https://evil.example/calendar/ical/x/basic.ics', '7.7.7.3'), env)).status, 400);
+assert.strictEqual(fetched, null, 'never fetches non-Google links');
+assert.strictEqual((await worker.fetch(calReq('https://calendar.google.com/calendar/u/0/r', '7.7.7.4'), env)).status, 400);
 console.log('worker test passed');
