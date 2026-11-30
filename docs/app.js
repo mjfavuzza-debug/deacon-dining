@@ -188,11 +188,17 @@
       err.status = 0;
       throw err;
     }
-    if (res.ok) return (await res.json()).text || '';
+    if (res.ok) {
+      const text = ((await res.json()).text || '').trim();
+      if (text) return text;
+      const err = new Error("Deacon Plate's AI couldn't finish that answer.");
+      err.status = 502;
+      throw err;
+    }
     let detail = '';
     try { detail = (await res.json()).error || ''; } catch (e) { /* ignore */ }
     const st = res.status;
-    const err = new Error(st === 429 ? (detail || 'Too many messages right now.') : st === 503 || st === 500 || st === 529 ? "Claude's servers are busy right now. Try again in a minute." : "Deacon Plate's AI answered with an error (" + st + ')' + (detail ? ': ' + detail.slice(0, 140) : '.'));
+    const err = new Error(st === 502 ? "Deacon Plate's AI couldn't finish that answer." : st === 429 ? (detail || 'Too many messages right now.') : st === 503 || st === 500 || st === 529 ? "Claude's servers are busy right now. Try again in a minute." : "Deacon Plate's AI answered with an error (" + st + ')' + (detail ? ': ' + detail.slice(0, 140) : '.'));
     err.status = st;
     throw err;
   }

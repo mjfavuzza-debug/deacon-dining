@@ -9,7 +9,9 @@
 // The key lives only in Cloudflare. Never put it in this file.
 
 const MODEL = 'claude-haiku-5-5';
-const MAX_OUTPUT_TOKENS = 700;
+// Room for Claude to think through a harder request (like planning a meal after a workout)
+// and still write its answer. Haiku output costs $0.50 per million tokens, so this is cheap.
+const MAX_OUTPUT_TOKENS = 4000;
 const MAX_SYSTEM_CHARS = 60000; // the full menu prompt is about 30,000 characters
 const MAX_TURN_CHARS = 2000;
 const MAX_TURNS = 12;
@@ -84,6 +86,9 @@ export default {
     }
     const data = await res.json();
     const text = (data.content || []).filter((b) => b.type === 'text').map((b) => b.text).join('');
-    return reply(200, { text }, origin);
+    if (!text.trim()) {
+      return reply(502, { error: data.stop_reason === 'max_tokens' ? 'Claude ran out of room before it finished answering.' : 'Claude sent back an empty answer (' + (data.stop_reason || 'unknown reason') + ').', stop_reason: data.stop_reason || null }, origin);
+    }
+    return reply(200, { text, stop_reason: data.stop_reason || null }, origin);
   },
 };

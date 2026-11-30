@@ -28,4 +28,8 @@ for (let i = 0; i < 41; i++) last = await worker.fetch(req(good, ORIGIN, '9.9.9.
 assert.strictEqual(last.status, 429, '41st message in an hour is refused');
 globalThis.fetch = async () => new Response(JSON.stringify({ error: { message: 'Overloaded' } }), { status: 529 });
 assert.strictEqual((await worker.fetch(req(good, ORIGIN, '5.5.5.5'), env)).status, 503);
+globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: 'thinking', thinking: '...' }], stop_reason: 'max_tokens' }), { status: 200 });
+const empty = await worker.fetch(req(good, ORIGIN, '6.6.6.6'), env);
+assert.strictEqual(empty.status, 502, 'an empty answer is reported, not passed on as blank');
+assert.match((await empty.json()).error, /ran out of room/);
 console.log('worker test passed');
