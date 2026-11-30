@@ -6,6 +6,7 @@
   const STORE = 'deaconplate.v1';
   const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', claude: 'claude-haiku-5-5' };
   // Tried in this order when the model box in settings is blank. Names from ai.google.dev/gemini-api/docs/models, Nov 16, 2026.
+  const RELAY_URL = ((window.DEACON_CONFIG || {}).relayUrl || '').trim();
   const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,6 +30,8 @@
         fresh.goals = Object.assign(E.newState().goals, s.goals || {});
       }
     } catch (e) { /* storage blocked: run without saving */ }
+    // Nov 30, 2026: the shared relay replaced personal Gemini keys as the default.
+    if (!fresh.aiV2) { fresh.ai.provider = 'relay'; fresh.aiV2 = true; }
     const keys = Object.keys(fresh.days || {}).sort();
     while (keys.length > 14) delete fresh.days[keys.shift()];
     return fresh;
@@ -167,6 +170,33 @@
 
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
+  // 'relay' (shared key in Cloudflare), 'gemini' or 'claude' (the person's own key), or 'off' (built-in brain only)
+  function chatMode() {
+    const p = state.ai.provider;
+    if ((p === 'gemini' || p === 'claude') && state.ai.key) return p;
+    if (RELAY_URL) return 'relay';
+    if (state.ai.key) return p === 'claude' ? 'claude' : 'gemini'; // a key saved before the relay existed
+    return 'off';
+  }
+
+  async function relayOnce(sys, turns) {
+    let res;
+    try {
+      res = await fetch(RELAY_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ system: sys, turns }) });
+    } catch (e) {
+      const err = new Error("Couldn't reach Deacon Plate's AI. Check your internet connection.");
+      err.status = 0;
+      throw err;
+    }
+    if (res.ok) return (await res.json()).text || '';
+    let detail = '';
+    try { detail = (await res.json()).error || ''; } catch (e) { /* ignore */ }
+    const st = res.status;
+    const err = new Error(st === 429 ? (detail || 'Too many messages right now.') : st === 503 || st === 500 || st === 529 ? "Claude's servers are busy right now. Try again in a minute." : "Deacon Plate's AI answered with an error (" + st + ')' + (detail ? ': ' + detail.slice(0, 140) : '.'));
+    err.status = st;
+    throw err;
+  }
+
   async function geminiOnce(model, sys, turns) {
     return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
       method: 'POST',
@@ -193,7 +223,14 @@
   }
 
   async function callAI(sys, turns) {
-    const provider = state.ai.provider === 'claude' ? 'claude' : 'gemini';
+    const provider = chatMode();
+    if (provider === 'relay') {
+      try { return await relayOnce(sys, turns); } catch (e) {
+        if (e.status !== 503 && e.status !== 500) throw e;
+        await wait(1500); // busy: one more try
+        return relayOnce(sys, turns);
+      }
+    }
     const chosen = (state.ai.model || '').trim();
     if (provider === 'gemini') {
       // A busy or missing model is common on free keys, so try a few before giving up.
@@ -244,7 +281,7 @@
     $('#send').disabled = true;
     say('me', text);
     let out;
-    if (state.ai.key) {
+    if (chatMode() !== 'off') {
       chat.push({ who: 'bot', text: 'Thinking...', typing: true });
       renderChat();
       try {
@@ -321,6 +358,7 @@
     $('#p-diet').value = state.prefs.diet; $('#p-pork').checked = !!state.prefs.noPork; $('#p-gluten').checked = !!state.prefs.noGluten; $('#p-avoid').value = (state.prefs.avoid || []).join(', ');
     $('#ai-provider').value = state.ai.provider; $('#ai-key').value = state.ai.key || ''; $('#ai-model').value = state.ai.model || '';
     $('#ai-model').placeholder = DEFAULT_MODEL[state.ai.provider] || '';
+    showKeyFields();
     $('#settings').showModal();
   }
   function saveSettings() {
@@ -336,10 +374,17 @@
     refreshAll();
   }
 
+  function showKeyFields() {
+    const own = $('#ai-provider').value !== 'relay';
+    $('#own-key').hidden = !own;
+    $('#ai-model').placeholder = DEFAULT_MODEL[$('#ai-provider').value] || '';
+  }
+
   function renderHint() {
-    $('#ai-hint').textContent = state.ai.key
-      ? 'AI chat is on (' + (state.ai.provider === 'claude' ? 'Claude' : 'Gemini') + '). Type anything.'
-      : 'AI chat is off. Buttons and simple phrases work now. Add a free Gemini key in settings to type anything.';
+    const m = chatMode();
+    $('#ai-hint').textContent = m === 'relay' ? 'AI chat is on. Type anything: what you ate, a workout, or a question.'
+      : m === 'off' ? 'AI chat is off right now. The buttons and simple phrases like "ran 30 minutes" still work.'
+      : 'AI chat is on, using your own ' + (m === 'claude' ? 'Claude' : 'Gemini') + ' key.';
   }
   function refreshAll() { renderBanner(); renderToday(); renderPlaces(); renderPick(); renderBrowse(); renderHint(); }
 
@@ -405,7 +450,7 @@
   $('#b-search').addEventListener('input', renderBrowse);
   $('#open-settings').addEventListener('click', openSettings);
   $('#cancel-settings').addEventListener('click', () => $('#settings').close());
-  $('#ai-provider').addEventListener('change', () => { $('#ai-model').placeholder = DEFAULT_MODEL[$('#ai-provider').value] || ''; });
+  $('#ai-provider').addEventListener('change', showKeyFields);
   $('#settings-form').addEventListener('submit', saveSettings);
   $('#clear-day').addEventListener('click', () => { E.dayLog(state, now()).length = 0; save(); $('#settings').close(); refreshAll(); say('bot', "Cleared today's log."); });
 

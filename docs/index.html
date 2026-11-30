@@ -96,12 +96,18 @@
     </fieldset>
     <fieldset>
       <legend>AI chat</legend>
-      <p class="hint">Without a key, the buttons and a few simple phrases still work. With a key you can type anything. Your key is saved in this browser only and is sent only to the AI company you pick.</p>
-      <label>Provider
-        <select id="ai-provider"><option value="gemini">Google Gemini (free key)</option><option value="claude">Anthropic Claude (paid key)</option></select>
+      <label>Which AI answers the chat
+        <select id="ai-provider">
+          <option value="relay">Deacon Plate's AI (no key needed)</option>
+          <option value="gemini">My own Google Gemini key</option>
+          <option value="claude">My own Anthropic Claude key</option>
+        </select>
       </label>
-      <label>API key <input type="password" id="ai-key" autocomplete="off" placeholder="Paste your key here"></label>
-      <label>Model (leave blank for the default) <input type="text" id="ai-model" autocomplete="off"></label>
+      <div id="own-key">
+        <p class="hint">Your key is saved in this browser only and is sent only to the AI company you picked.</p>
+        <label>API key <input type="password" id="ai-key" autocomplete="off" placeholder="Paste your key here"></label>
+        <label>Model (leave blank for the default) <input type="text" id="ai-model" autocomplete="off"></label>
+      </div>
     </fieldset>
     <div class="row">
       <button type="button" class="quiet dark" id="clear-day">Clear today's log</button>
@@ -112,6 +118,7 @@
   </form>
 </dialog>
 
+<script src="config.js"></script>
 <script src="menu-data.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>

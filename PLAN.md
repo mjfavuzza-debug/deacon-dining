@@ -34,11 +34,15 @@ Prompt: "The Gemini chat in docs/app.js returns an error: <paste error>. Check t
 
 To switch to Claude later: Settings, Provider "Anthropic Claude", paste a Claude key. Nothing else changes.
 
-## Step 4: chat that works for everyone without a key
+## Step 4: chat that works for everyone without a key (built Nov 30)
 
-Right now each person needs their own key. To let Professor Macosko use the chat from the link, put a small relay on Cloudflare Workers (free) that holds the key and forwards chat requests, with a daily limit.
+`worker/worker.js` is a Cloudflare Worker that holds one Claude key and answers chat requests from the Deacon Plate page only. It uses Claude Haiku 5.5, caps each visitor at 40 messages an hour, and refuses requests that don't come from the app. The app reads the Worker's address from `docs/config.js`. People can still use their own Gemini or Claude key from settings.
 
-Prompt: "Add a Cloudflare Worker in a new folder `worker/` that accepts the same request body as callAI in docs/app.js, adds my Gemini key from a Worker secret, forwards it to Gemini, and limits each visitor to 30 requests per day. Then add a setting in docs/app.js to use the relay URL when no personal key is set. Never write the key into any file."
+Setup, done once by Marco:
+
+1. platform.claude.com: buy $5 of credit, set a monthly spending limit, create an API key.
+2. dash.cloudflare.com: create a Worker, paste in `worker/worker.js`, add the key as a secret named `ANTHROPIC_API_KEY`.
+3. Put the Worker's address in `docs/config.js` as `relayUrl` and push.
 
 ## Step 5: more places
 

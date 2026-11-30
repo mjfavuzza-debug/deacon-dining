@@ -3,9 +3,11 @@
 const { JSDOM } = require('jsdom');
 const fs = require('fs');
 const dir = process.argv[2] || 'docs';
+const RELAY = 'https://deacon-plate.example.workers.dev/';
 const assert = require('assert');
 (async () => {
   const html = fs.readFileSync(dir + '/index.html', 'utf8')
+    .replace('<script src="config.js"></script>', '<script>window.DEACON_CONFIG = { relayUrl: "" };</script>')
     .replace('<script src="menu-data.js"></script>', '<script>' + fs.readFileSync(dir + '/menu-data.js', 'utf8') + '</script>')
     .replace('<script src="engine.js"></script>', '<script>' + fs.readFileSync(dir + '/engine.js', 'utf8') + '</script>')
     .replace('<script src="app.js"></script>', '<script>' + fs.readFileSync(dir + '/app.js', 'utf8') + '</script>');
@@ -61,9 +63,9 @@ const assert = require('assert');
   d.querySelector('#browse [data-add]').click();
   // settings: add a Gemini key and goals
   d.querySelector('#open-settings').click();
-  d.querySelector('#g-cal').value = '2600'; d.querySelector('#g-protein').value = '150'; d.querySelector('#ai-key').value = 'TEST-KEY';
+  d.querySelector('#g-cal').value = '2600'; d.querySelector('#g-protein').value = '150'; d.querySelector('#ai-provider').value = 'gemini'; d.querySelector('#ai-key').value = 'TEST-KEY';
   d.querySelector('#settings-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
-  assert.ok(/AI chat is on \(Gemini\)/.test(txt('#ai-hint')));
+  assert.ok(/own Gemini key/.test(txt('#ai-hint')), txt('#ai-hint'));
   // simulated Gemini reply
   w.__fetchImpl = async (url, opts) => {
     const body = JSON.parse(opts.body);
@@ -114,6 +116,45 @@ const assert = require('assert');
   assert.strictEqual(saved.goals.cal, 2600);
   assert.ok(saved.days['2026-11-16'].log.length >= 4);
   console.log('FINAL TODAY:', txt('#today').slice(0, 200));
+  assert.deepStrictEqual(errors, [], 'page errors: ' + errors.join('\n'));
+  // ---- second load: the shared relay is configured, the person has no key ----
+  const html2 = html.replace('window.DEACON_CONFIG = { relayUrl: "" }', 'window.DEACON_CONFIG = { relayUrl: "' + RELAY + '" }');
+  const calls2 = [];
+  const dom2 = new JSDOM(html2, {
+    runScripts: 'dangerously', url: 'https://mjfavuzza-debug.github.io/deacon-dining/', virtualConsole: vc, pretendToBeVisual: true,
+    beforeParse(w2) {
+      const RealDate = w2.Date; const fixed = new RealDate(2026, 10, 16, 18, 30).getTime();
+      w2.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(fixed); } static now() { return fixed; } };
+      w2.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+      w2.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+      let n = 0;
+      w2.fetch = async (url, opts) => {
+        calls2.push({ url, opts }); n += 1;
+        if (n === 1) return { ok: false, status: 503, json: async () => ({ error: 'busy' }) };
+        const sys = JSON.parse(opts.body).system;
+        const line = sys.split('\n').find((l) => /\|Ancho-Lime Chicken\|/.test(l));
+        return { ok: true, status: 200, json: async () => ({ text: JSON.stringify({ reply: 'Nice, logged it.', actions: [{ type: 'log_food', n: Number(line.split('|')[0]), servings: 2 }] }) }) };
+      };
+    },
+  });
+  await wait(50);
+  const d2 = dom2.window.document;
+  const t2 = (sel) => d2.querySelector(sel).textContent.replace(/\s+/g, ' ').trim();
+  assert.ok(/AI chat is on\. Type anything/.test(t2('#ai-hint')), t2('#ai-hint'));
+  d2.querySelector('#open-settings').click();
+  assert.strictEqual(d2.querySelector('#own-key').hidden, true, 'no key box when using the shared AI');
+  d2.querySelector('#cancel-settings').click();
+  d2.querySelector('#chat-input').value = 'had two scoops of the ancho lime chicken at la sabrosa';
+  d2.querySelector('#chat-form').dispatchEvent(new dom2.window.Event('submit', { cancelable: true }));
+  await wait(2200);
+  assert.strictEqual(calls2.length, 2, 'busy relay gets one retry');
+  assert.strictEqual(calls2[1].url, RELAY);
+  const sent2 = JSON.parse(calls2[1].opts.body);
+  assert.ok(sent2.system.startsWith('You are Deacon Plate'));
+  assert.strictEqual(sent2.turns[0].who, 'me');
+  assert.ok(!/key/i.test(JSON.stringify(calls2[1].opts.headers)), 'no key is sent from the page');
+  assert.ok(/Logged 2 x|Logged Ancho-Lime Chicken x2: 300 cal, 52g protein/.test(t2('#messages')), t2('#messages').slice(-300));
+  console.log('RELAY  :', t2('#messages').slice(-160));
   assert.deepStrictEqual(errors, [], 'page errors: ' + errors.join('\n'));
   console.log('\npage test passed');
 })().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

@@ -217,7 +217,7 @@
   }
 
   function newState() {
-    return { goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [] }, weightLb: null, days: {}, ai: { provider: 'gemini', key: '', model: '' } };
+    return { goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [] }, weightLb: null, days: {}, ai: { provider: 'relay', key: '', model: '' } };
   }
 
   function dayLog(state, now) {
