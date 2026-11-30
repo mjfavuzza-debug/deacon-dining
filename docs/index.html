@@ -31,6 +31,8 @@
 
       <section class="panel" id="logged" aria-label="Logged today"></section>
 
+      <section class="panel" id="trends" aria-label="Menu trends"></section>
+
       <section class="panel" aria-label="Browse menus">
         <h2>Menus</h2>
         <div class="browse-controls">
@@ -95,6 +97,10 @@
       <label>Allergens to avoid, separated by commas <input type="text" id="p-avoid" placeholder="milk, peanuts, shellfish"></label>
     </fieldset>
     <fieldset>
+      <legend>Your tastes</legend>
+      <div id="tastes"></div>
+    </fieldset>
+    <fieldset>
       <legend>AI chat</legend>
       <label>Which AI answers the chat
         <select id="ai-provider">
@@ -120,6 +126,7 @@
 
 <script src="config.js"></script>
 <script src="menu-data.js"></script>
+<script src="history-data.js"></script>
 <script src="engine.js"></script>
 <script src="app.js"></script>
 </body>

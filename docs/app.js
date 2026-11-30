@@ -53,8 +53,17 @@
       const d = new Date(MENU.date + 'T12:00:00');
       msgs.push('Showing the menu from ' + d.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }) + ". Today's menu has not been collected yet, so dishes may differ.");
     }
+    if (MENU.noHallMenus) msgs.push('The Pit and North have no menus posted today, which usually means they are closed for a break. Places that are open still show below.');
     if (MENU.snapshot) msgs.push('Starter data: ' + MENU.snapshot + '. Breakfast and lunch appear once the daily collector runs.');
     $('#banner').innerHTML = msgs.length ? '<div class="banner">' + msgs.map(esc).join('<br>') + '</div>' : '';
+  }
+
+  // ---------- likes and dislikes ----------
+  const THUMB = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M7 11v9H4v-9h3Zm2 9h7.6a2 2 0 0 0 2-1.6l1.3-6.4A2 2 0 0 0 18 9.6h-4.5l.7-3.6a1.6 1.6 0 0 0-2.8-1.3L9 9.4V20Z" fill="currentColor"/></svg>';
+  function tasteButtons(name) {
+    const liked = (state.prefs.likes || []).includes(name);
+    return '<span class="taste"><button class="t-up' + (liked ? ' on' : '') + '" data-like="' + esc(name) + '" aria-pressed="' + liked + '" aria-label="' + (liked ? 'Unlike ' : 'Like ') + esc(name) + '" title="' + (liked ? 'Favorite. Tap to undo' : 'Like: suggest this more') + '">' + THUMB + '</button>' +
+      '<button class="t-down" data-dislike="' + esc(name) + '" aria-label="Never suggest ' + esc(name) + '" title="Never suggest this">' + THUMB + '</button></span>';
   }
 
   // ---------- the day (black area at the top) ----------
@@ -96,6 +105,39 @@
       : '<p class="empty">Nothing yet. Tap "I ate this" on a ticket, add items from a menu, or just tell me in the chat.</p>');
   }
 
+  // ---------- trends ----------
+  const LOC_NAME = { pit: 'the Pit', north: 'North' };
+  function renderTrends() {
+    const t = window.HISTORY && E.menuTrends(window.HISTORY, E.dayKey(now()));
+    if (!t || t.days < 3) { $('#trends').hidden = true; return; }
+    const short = (k) => new Date(k + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const leader = t.wins.north >= t.wins.pit ? 'north' : 'pit';
+    const total = t.proteinDays.length;
+    // Small paired bar chart: high-protein dinner mains per day, the Pit vs North.
+    const max = Math.max(1, ...t.proteinDays.map((d) => Math.max(d.pit, d.north)));
+    const W = 560, H = 150, padL = 24, padB = 26, slot = (W - padL) / Math.max(1, total), bw = Math.min(16, slot / 3);
+    const y = (v) => H - padB - (v / max) * (H - padB - 14);
+    let bars = '';
+    t.proteinDays.forEach((d, i) => {
+      const x = padL + i * slot + slot / 2;
+      bars += '<rect class="b-pit" x="' + (x - bw - 1) + '" y="' + y(d.pit) + '" width="' + bw + '" height="' + (H - padB - y(d.pit)) + '" rx="3"><title>' + short(d.day) + ': the Pit ' + d.pit + '</title></rect>' +
+        '<rect class="b-north" x="' + (x + 1) + '" y="' + y(d.north) + '" width="' + bw + '" height="' + (H - padB - y(d.north)) + '" rx="3"><title>' + short(d.day) + ': North ' + d.north + '</title></rect>' +
+        '<text x="' + x + '" y="' + (H - 8) + '" text-anchor="middle">' + short(d.day).replace(/^\w+ /, '') + '</text>';
+    });
+    for (let v = 0; v <= max; v += Math.max(1, Math.ceil(max / 3))) bars += '<text x="' + (padL - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + v + '</text><line x1="' + padL + '" x2="' + W + '" y1="' + y(v) + '" y2="' + y(v) + '" />';
+    const list = (arr) => arr.map((x) => '<li>' + x + '</li>').join('');
+    $('#trends').innerHTML = '<h2>What ' + t.days + ' days of menus show</h2>' +
+      '<p class="trend-lead"><b>' + (LOC_NAME[leader].charAt(0).toUpperCase() + LOC_NAME[leader].slice(1)) + '</b> had more high-protein dinner options on <b>' + t.wins[leader] + ' of ' + total + '</b> days both halls served dinner.</p>' +
+      '<div class="chart"><svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Dinner dishes with 25 grams of protein or more, per day, the Pit versus North">' + bars + '</svg>' +
+      '<div class="key"><span><i class="k-pit"></i>The Pit</span><span><i class="k-north"></i>North</span><span>Dinner dishes with 25g+ protein</span></div></div>' +
+      '<div class="trend-grid">' +
+      (t.lean.length ? '<div><h3>Most protein for the calories</h3><ul>' + list(t.lean.map((d) => esc(d.name) + ' <span>' + d.protein + 'g in ' + d.cal + ' cal, on ' + d.days + ' of ' + t.days + ' days</span>')) + '</ul></div>' : '') +
+      (t.weekly.length ? '<div><h3>Only on certain days</h3><ul>' + list(t.weekly.map((d) => esc(d.name) + ' <span>every ' + d.weekday + ' so far (' + d.times + 'x)</span>')) + '</ul></div>' : '') +
+      (t.fresh.length ? '<div><h3>New today</h3><ul>' + list(t.fresh.map((n) => esc(n))) + '</ul></div>' : '') +
+      (t.regulars.length ? '<div><h3>Regulars</h3><ul>' + list(t.regulars.map((d) => esc(d.name) + ' <span>' + d.days + ' of ' + t.days + ' days, ' + d.where.map((w) => LOC_NAME[w]).join(' and ') + '</span>')) + '</ul></div>' : '') +
+      '</div><p class="note">Collected automatically from dining.wfu.edu every morning, ' + short(t.from) + ' to ' + short(t.to) + ': ' + t.records.toLocaleString('en-US') + ' menu entries, ' + t.dishes.toLocaleString('en-US') + ' different dishes. Halls were closed Nov 26 to 28 for Thanksgiving.</p>';
+  }
+
   // ---------- places ----------
   let pickLoc = null; // a place the student tapped, or null for "best right now"
   function renderPlaces() {
@@ -117,7 +159,7 @@
       '<div class="stamp">Logged</div>' +
       '<h3>' + esc(c.title || c.locName) + '</h3>' +
       '<div class="where">' + (opts.top ? '<span class="tag top">Top pick</span>' : '') + (c.status === 'open' ? '<span class="tag open">Open now</span>' : c.status === 'later' ? '<span class="tag">Opens later</span>' : '') + esc(c.sub || '') + '</div><ul>' +
-      c.plate.items.map((i) => '<li><span class="what">' + (i.servings !== 1 ? i.servings + ' x ' : '') + esc(i.name) + (i.station ? '<span class="st">' + esc(i.station) + (i.serving ? ', ' + esc(i.serving) + (i.servings !== 1 ? ' each' : '') : '') + '</span>' : '') + '</span><span class="lead"></span><span class="nums">' + i.cal + ' cal, ' + i.protein + 'g protein</span></li>').join('') +
+      c.plate.items.map((i) => '<li>' + (c.eaten ? '' : tasteButtons(i.name)) + '<span class="what">' + (i.servings !== 1 ? i.servings + ' x ' : '') + esc(i.name) + (i.station ? '<span class="st">' + esc(i.station) + (i.serving ? ', ' + esc(i.serving) + (i.servings !== 1 ? ' each' : '') : '') + '</span>' : '') + '</span><span class="lead"></span><span class="nums">' + i.cal + ' cal, ' + i.protein + 'g protein</span></li>').join('') +
       '</ul><div class="total"><b>' + fmt(c.plate.totals.cal) + ' cal</b><b>' + c.plate.totals.protein + 'g protein</b><span>' + c.plate.totals.carbs + 'g carbs, ' + c.plate.totals.fat + 'g fat</span></div>' +
       '<div class="actions"><button class="gold" data-eat="' + id + '"' + (c.eaten ? ' disabled' : '') + '>' + (c.eaten ? 'Logged' : 'I ate this') + '</button>' +
       (c.shuffle && !c.eaten ? '<button class="quiet dark" data-shuffle="' + id + '">Shuffle</button>' : '') + '</div></div>';
@@ -352,7 +394,7 @@
       html += '<details class="station"' + (q || meal.stations.length <= 4 ? ' open' : '') + '><summary>' + esc(st.name) + ' <span>' + rows.length + '</span></summary>' + rows.map((x) =>
         '<div class="item"><div><div class="n">' + esc(x.r.name) + '</div><div class="m">' + (x.r.serving ? esc(x.r.serving) + ' · ' : '') + x.r.cal + ' cal · ' + (x.r.protein || 0) + 'g protein · ' + (x.r.carbs || 0) + 'g carbs · ' + (x.r.fat || 0) + 'g fat' +
         (x.r.flag ? ' <span class="flag">(numbers look off on the dining site)</span>' : '') + (x.r.allergens ? '<br>Contains: ' + esc(x.r.allergens) : '') + '</div></div>' +
-        '<button class="small" data-add="' + esc(x.id) + '" data-loc="' + esc(loc.name) + '" aria-label="Log ' + esc(x.r.name) + '">+ Ate</button></div>').join('') + '</details>';
+        '<span class="item-actions">' + tasteButtons(x.r.name) + '<button class="small" data-add="' + esc(x.id) + '" data-loc="' + esc(loc.name) + '" aria-label="Log ' + esc(x.r.name) + '">+ Ate</button></span></div>').join('') + '</details>';
     }
     $('#browse').innerHTML = shown ? html : '<p class="note">Nothing matches' + (q ? ' "' + esc(q) + '"' : '') + ' with your food preferences.</p>';
   }
@@ -365,6 +407,7 @@
     $('#ai-provider').value = state.ai.provider; $('#ai-key').value = state.ai.key || ''; $('#ai-model').value = state.ai.model || '';
     $('#ai-model').placeholder = DEFAULT_MODEL[state.ai.provider] || '';
     showKeyFields();
+    renderTastes();
     $('#settings').showModal();
   }
   function saveSettings() {
@@ -374,10 +417,20 @@
     if (JSON.stringify(state.goals) !== before) state.goalsSet = true;
     state.mode = $('#s-mode').value;
     state.weightLb = parseFloat($('#s-weight').value) || null;
-    state.prefs = { diet: $('#p-diet').value, noPork: $('#p-pork').checked, noGluten: $('#p-gluten').checked, avoid: $('#p-avoid').value.split(',').map((s) => s.trim()).filter(Boolean) };
+    state.prefs = { likes: state.prefs.likes || [], dislikes: state.prefs.dislikes || [], diet: $('#p-diet').value, noPork: $('#p-pork').checked, noGluten: $('#p-gluten').checked, avoid: $('#p-avoid').value.split(',').map((s) => s.trim()).filter(Boolean) };
     state.ai = { provider: $('#ai-provider').value, key: $('#ai-key').value.trim(), model: $('#ai-model').value.trim() };
     save();
     refreshAll();
+  }
+
+  function renderTastes() {
+    const box = $('#tastes');
+    if (!box) return;
+    const chip = (n, kind) => '<span class="chip ' + kind + '">' + esc(n) + ' <button type="button" data-untaste="' + esc(n) + '" aria-label="Remove ' + esc(n) + '">&times;</button></span>';
+    const L = state.prefs.likes || [], D = state.prefs.dislikes || [];
+    box.innerHTML = (L.length || D.length)
+      ? (L.length ? '<p class="hint">Favorites</p><div class="chips-row">' + L.map((n) => chip(n, 'like')).join('') + '</div>' : '') + (D.length ? '<p class="hint">Never suggest</p><div class="chips-row">' + D.map((n) => chip(n, 'dislike')).join('') + '</div>' : '')
+      : '<p class="hint">Tap the thumbs next to any dish to like it or rule it out. They show up here.</p>';
   }
 
   function showKeyFields() {
@@ -392,13 +445,34 @@
       : m === 'off' ? 'AI chat is off right now. The buttons and simple phrases like "ran 30 minutes" still work.'
       : 'AI chat is on, using your own ' + (m === 'claude' ? 'Claude' : 'Gemini') + ' key.';
   }
-  function refreshAll() { renderBanner(); renderToday(); renderPlaces(); renderPick(); renderBrowse(); renderHint(); }
+  function refreshAll() { renderBanner(); renderToday(); renderPlaces(); renderPick(); renderTrends(); renderBrowse(); renderHint(); }
 
   // ---------- events ----------
   document.addEventListener('click', (ev) => {
     const t = ev.target.closest('button');
     if (!t) return;
-    if (t.dataset.place !== undefined) {
+    if (t.dataset.like !== undefined || t.dataset.dislike !== undefined) {
+      const name = t.dataset.like !== undefined ? t.dataset.like : t.dataset.dislike;
+      const up = t.dataset.like !== undefined;
+      const wasLiked = (state.prefs.likes || []).includes(name);
+      E.setTaste(state.prefs, name, up ? !wasLiked || null : false);
+      save();
+      if (!up) {
+        // Swap the disliked dish out of any open ticket right away.
+        for (const [id, c] of Object.entries(cards)) {
+          if (c.eaten || !c.locId || !c.plate.items.some((i) => i.name === name)) continue;
+          const loc = MENU.locations.find((l) => l.id === c.locId);
+          const am = loc && E.activeMeal(loc, now());
+          const p = am && E.buildPlate(MENU, am.meal, E.mealTarget(state, now()), state.prefs, { seed: ++seed, kind: loc.kind });
+          if (p) c.plate = p;
+        }
+        say('bot', "Got it. I won't suggest " + name + ' again. You can undo this in settings.');
+      }
+      drawPick(); renderChat(); renderBrowse(); renderTastes();
+    } else if (t.dataset.untaste !== undefined) {
+      E.setTaste(state.prefs, t.dataset.untaste, null);
+      save(); renderTastes(); drawPick(); renderBrowse();
+    } else if (t.dataset.place !== undefined) {
       pickLoc = t.dataset.place && pickLoc !== t.dataset.place ? t.dataset.place : null;
       renderPlaces();
       newPick();

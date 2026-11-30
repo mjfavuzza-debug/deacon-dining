@@ -8,6 +8,7 @@ const assert = require('assert');
 (async () => {
   const html = fs.readFileSync(dir + '/index.html', 'utf8')
     .replace('<script src="config.js"></script>', '<script>window.DEACON_CONFIG = { relayUrl: "" };</script>')
+    .replace('<script src="history-data.js"></script>', '<script>' + fs.readFileSync(dir + '/history-data.js', 'utf8') + '</script>')
     .replace('<script src="menu-data.js"></script>', '<script>' + fs.readFileSync(dir + '/menu-data.js', 'utf8') + '</script>')
     .replace('<script src="engine.js"></script>', '<script>' + fs.readFileSync(dir + '/engine.js', 'utf8') + '</script>')
     .replace('<script src="app.js"></script>', '<script>' + fs.readFileSync(dir + '/app.js', 'utf8') + '</script>');
@@ -33,9 +34,18 @@ const assert = require('assert');
   await wait(50);
   assert.deepStrictEqual(errors, [], 'page errors: ' + errors.join('\n'));
   const txt = (sel) => d.querySelector(sel).textContent.replace(/\s+/g, ' ').trim();
+  assert.ok(/had more high-protein dinner options/.test(txt('#trends')), 'trends render');
+  console.log('TRENDS :', txt('#trends').slice(0, 200));
   console.log('PICK   :', txt('#pick').slice(0, 260));
   console.log('TODAY  :', txt('#today').slice(0, 160));
   assert.ok(/Top pick/.test(txt('#pick')));
+  // thumbs down on the first dish of the ticket swaps it out
+  const firstDish = d.querySelector('#pick .plate li .what').firstChild.textContent.replace(/^\d+ x /, '');
+  d.querySelector('#pick .t-down').click();
+  assert.ok(![...d.querySelectorAll('#pick .plate li .what')].some((el) => el.firstChild.textContent.replace(/^\d+ x /, '') === firstDish), 'disliked dish left the ticket');
+  d.querySelector('#open-settings').click();
+  assert.ok(d.querySelector('#tastes').textContent.includes(firstDish));
+  d.querySelector('#cancel-settings').click();
   // eat the top pick
   d.querySelector('#pick [data-eat]').click();
   console.log('AFTER EAT:', txt('#today').slice(0, 120));

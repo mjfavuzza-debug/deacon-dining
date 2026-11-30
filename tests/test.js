@@ -132,4 +132,45 @@ test('place status lines and the week summary', () => {
   assert.deepStrictEqual([w[6].logged, w[6].proteinHit, w[5].logged], [true, true, false]);
 });
 
+test('trends from saved days', () => {
+  const h = { dishes: [['Grilled Chicken', 180, 32, 0, 4, '', 0], ['Pasta Primavera', 510, 20, 99, 5, 'vegetarian', 0], ['Pork Chop', 300, 30, 0, 12, 'pork', 0]], days: {} };
+  const day = (pit, north) => ({ pit: { Dinner: [['Allgood', pit]] }, north: { Dinner: [['Southern Kitchen', north]] } });
+  h.days['2026-11-16'] = day([0, 1], [0, 2]); // Monday
+  h.days['2026-11-17'] = day([0], [0, 2]);
+  h.days['2026-11-23'] = day([0, 1], [2]); // Monday
+  const t = E.menuTrends(h, '2026-11-23');
+  assert.deepStrictEqual(t.wins, { pit: 0, north: 2, tie: 1 });
+  assert.ok(t.weekly.some((w) => w.name === 'Pasta Primavera' && w.weekday === 'Monday'));
+  assert.strictEqual(t.lean[0].name, 'Grilled Chicken');
+});
+
+test('a place with no menu posted shows as closed', () => {
+  const loc = { id: 'pit', name: 'The Pit', kind: 'hall', meals: [], noMenu: true };
+  assert.deepStrictEqual(E.placeStatus(loc, at(12)), { state: 'closed', text: 'No menu posted today' });
+  const m = { locations: [loc], recipes: {} };
+  assert.strictEqual(E.rankLocations(m, E.newState(), at(12)).length, 0);
+});
+
+test('likes come back more, dislikes never', () => {
+  const s = E.newState();
+  const pit = menu.locations.find((l) => l.id === 'pit');
+  const dinner = pit.meals.find((m) => m.name === 'Dinner');
+  const t = E.mealTarget(s, at(18));
+  const first = E.buildPlate(menu, dinner, t, s.prefs, { seed: 3, kind: 'hall' });
+  const banned = first.items[0].name;
+  E.setTaste(s.prefs, banned, false);
+  for (let seed = 1; seed <= 15; seed++) assert.ok(!E.buildPlate(menu, dinner, t, s.prefs, { seed, kind: 'hall' }).items.some((i) => i.name === banned));
+  const pickMain = (p) => E.buildPlate(menu, dinner, t, p, { seed: 0, kind: 'hall' });
+  const fav = E.mealItems(menu, dinner, s.prefs, 'hall').find((i) => i.role === 'main' && i.r.name !== banned).r.name;
+  let withLike = 0, without = 0;
+  const p2 = Object.assign({}, s.prefs); E.setTaste(p2, fav, true);
+  for (let seed = 1; seed <= 20; seed++) {
+    if (E.buildPlate(menu, dinner, t, p2, { seed, kind: 'hall' }).items.some((i) => i.name === fav)) withLike++;
+    if (E.buildPlate(menu, dinner, t, s.prefs, { seed, kind: 'hall' }).items.some((i) => i.name === fav)) without++;
+  }
+  assert.ok(withLike > without, 'liked dish shows up more: ' + withLike + ' vs ' + without);
+  E.setTaste(s.prefs, banned, null);
+  assert.ok(!s.prefs.dislikes.includes(banned));
+});
+
 console.log('\n' + passed + ' tests passed');

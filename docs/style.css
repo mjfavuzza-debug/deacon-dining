@@ -122,6 +122,20 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 14px 48px; }
 @keyframes stamp { from { opacity: 0; transform: rotate(-9deg) scale(2.4); } to { opacity: 0.9; transform: rotate(-9deg) scale(1); } }
 .note { color: var(--muted); font-size: 14px; margin: 6px 2px 0; }
 
+/* likes and dislikes */
+.taste { display: inline-flex; gap: 2px; flex: none; align-self: center; }
+.taste button { background: transparent; color: #a9ae9f; padding: 4px; border-radius: 8px; line-height: 0; }
+.taste button:hover { background: var(--tray); color: var(--ink); }
+.taste .t-up.on { color: var(--leaf); }
+.taste .t-down svg { transform: scaleY(-1); }
+.taste .t-down:hover { color: var(--tomato); }
+.item-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.chips-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; background: var(--white); border-radius: 999px; padding: 3px 4px 3px 11px; font-size: 13.5px; }
+.chip.like { box-shadow: inset 0 0 0 1.5px var(--leaf); }
+.chip.dislike { box-shadow: inset 0 0 0 1.5px var(--tomato); }
+.chip button { background: transparent; color: var(--muted); padding: 0 7px; font-size: 17px; line-height: 1; }
+
 /* ---------- logged today ---------- */
 .log { list-style: none; margin: 0; padding: 0; }
 .log li { display: flex; justify-content: space-between; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--tray); font-size: 15px; }
@@ -146,6 +160,21 @@ main { max-width: 1120px; margin: 0 auto; padding: 18px 14px 48px; }
 .chat-form { display: flex; gap: 8px; }
 .chat-form input { flex: 1; border-radius: 999px; padding-left: 16px; }
 .hint { color: var(--muted); font-size: 13px; margin: 10px 2px 0; }
+
+/* ---------- trends ---------- */
+.trend-lead { font-size: 19px; margin: 0 0 10px; max-width: 46ch; }
+.chart svg { width: 100%; height: auto; display: block; }
+.chart text { font-size: 11px; fill: var(--muted); }
+.chart line { stroke: var(--tray); }
+.chart .b-pit, .key .k-pit { fill: var(--gold); background: var(--gold); }
+.chart .b-north, .key .k-north { fill: var(--black); background: var(--black); }
+.key { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--muted); margin: 4px 0 12px; }
+.key i { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.trend-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 6px 22px; }
+.trend-grid h3 { font-size: 15px; margin: 10px 0 4px; }
+.trend-grid ul { margin: 0; padding: 0; list-style: none; }
+.trend-grid li { padding: 4px 0; border-bottom: 1px solid var(--tray); font-weight: 600; font-size: 15px; }
+.trend-grid li span { display: block; font-weight: 400; font-size: 13px; color: var(--muted); }
 
 /* ---------- menus ---------- */
 .browse-controls { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 6px; }

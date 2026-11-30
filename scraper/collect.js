@@ -20,7 +20,12 @@ async function main() {
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const parsed = parseMenu(await res.text());
       const count = Object.keys(parsed.recipes).length;
-      if (!count) throw new Error('no menu items found on the page');
+      if (!count) {
+        // The page loaded but lists nothing: usually the place is closed (a break or holiday).
+        menu.locations.push({ ...loc, meals: [], noMenu: true });
+        console.log(`${loc.name}: no menu posted today`);
+        continue;
+      }
       Object.assign(menu.recipes, parsed.recipes);
       menu.locations.push({ ...loc, meals: parsed.meals });
       console.log(`${loc.name}: ${count} items, ${parsed.meals.length} menu(s)` + (parsed.errors ? `, ${parsed.errors} unreadable` : ''));
@@ -33,10 +38,13 @@ async function main() {
   Object.assign(menu.recipes, c.recipes);
   menu.locations.push(...c.locations);
 
-  if (!menu.locations.some((l) => l.kind === 'hall')) {
-    console.error('No dining hall could be read. Keeping the old menu file.');
+  const halls = menu.locations.filter((l) => l.kind === 'hall');
+  if (!halls.length) {
+    // Every dining hall page failed to load at all: keep yesterday's file rather than show nothing.
+    console.error('No dining hall page could be loaded. Keeping the old menu file.');
     process.exit(1);
   }
+  if (halls.every((l) => l.noMenu)) menu.noHallMenus = true;
   const out = path.join(__dirname, '..', 'docs');
   fs.writeFileSync(path.join(out, 'menu.json'), JSON.stringify(menu));
   fs.writeFileSync(path.join(out, 'menu-data.js'), 'window.MENU = ' + JSON.stringify(menu) + ';\n');

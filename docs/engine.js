@@ -80,6 +80,7 @@
 
   // One line for the place strip: {state: 'open'|'later'|'closed'|'unknown', text}
   function placeStatus(loc, now) {
+    if (loc.noMenu) return { state: 'closed', text: 'No menu posted today' };
     const am = activeMeal(loc, now);
     if (!am) return { state: 'closed', text: 'Closed for today' };
     const h = parseHours(am.meal.hours);
@@ -97,8 +98,19 @@
   const CONDIMENT = /\b(mayo|mayonnaise|sauce|dressing|ketchup|mustard|syrup|butter|jam|oil|gravy|crema|salsa|aioli|vinaigrette|preserves|marmalade|honey|nutella|cream cheese|sour cream|guacamole|queso)\b/i;
   const VEG = /broccoli|green bean|spinach|salad|vegetable|veggie|carrot|squash|zucchini|brussels|asparagus|kale|cauliflower|\bpeas\b|greens|cucumber|tomato|cabbage|mushroom|fruit|edamame|bok choy/i;
 
+  // like: true = thumbs up, false = thumbs down, null = clear
+  function setTaste(prefs, name, like) {
+    prefs.likes = (prefs.likes || []).filter((n) => n !== name);
+    prefs.dislikes = (prefs.dislikes || []).filter((n) => n !== name);
+    if (like === true) prefs.likes.push(name);
+    if (like === false) prefs.dislikes.push(name);
+    prefs.likes = prefs.likes.slice(-60);
+    prefs.dislikes = prefs.dislikes.slice(-60);
+  }
+
   function okForPrefs(r, prefs) {
     prefs = prefs || {};
+    if ((prefs.dislikes || []).includes(r.name)) return false;
     const tags = r.tags || [];
     if (prefs.diet === 'vegan' && !tags.includes('vegan')) return false;
     if (prefs.diet === 'vegetarian' && !tags.includes('vegetarian') && !tags.includes('vegan')) return false;
@@ -117,7 +129,7 @@
     if (TREAT.test(stationName) || TREAT.test(r.name)) return 'treat';
     if (EXTRA_STATION.test(stationName)) return 'extra';
     if (CONDIMENT.test(r.name)) return 'extra';
-    if ((r.protein || 0) >= 12 && r.cal >= 150) return 'main';
+    if ((r.protein || 0) >= 12 && r.cal >= 100) return 'main';
     if (kind === 'hall' && COMPONENT_STATION.test(stationName)) return 'extra';
     if (kind === 'hall' && /\b(roll|bun|bread|bagel|wrap|tortilla|crust)\b/i.test(r.name)) return 'extra';
     if (r.cal >= 40 && r.cal <= 450) return VEG.test(r.name) ? 'veg' : 'side';
@@ -167,8 +179,11 @@
     opts = opts || {};
     const items = mealItems(menu, meal, prefs, opts.kind);
     const avoid = new Set(opts.avoidIds || []);
-    let mains = items.filter((i) => i.role === 'main');
-    const sides = items.filter((i) => i.role === 'side');
+    const ADDIN = /choose your protein|proteins & more greens|dairy & protein|produce market/i;
+    const PROTEIN_WORD = /tofu|chicken|beef|pork|turkey|fish|salmon|cod|shrimp|steak|sausage|egg|tempeh|seitan|chick'n|lamb|ham\b/i;
+    let mains = items.filter((i) => i.role === 'main' && !(opts.kind === 'hall' && ADDIN.test(i.station) && !/grilled chicken breast/i.test(i.r.name)));
+    // A side is a side: no second protein dish next to the entrée.
+    const sides = items.filter((i) => i.role === 'side' && !((i.r.protein || 0) >= 7 && PROTEIN_WORD.test(i.r.name)));
     const vegs = items.filter((i) => i.role === 'veg');
     if (!mains.length) mains = sides.concat(vegs).sort((a, b) => (b.r.protein || 0) - (a.r.protein || 0)).slice(0, 8);
     if (!mains.length) return null;
@@ -176,35 +191,74 @@
     const pool = freshMains.length ? freshMains : mains;
     const rand = rng(opts.seed || 1);
     const pick = (arr) => arr[Math.floor(rand() * arr.length)];
-    let best = null;
-    for (let n = 0; n < 500; n++) {
-      const main = pick(pool);
-      const chosen = [{ id: main.id, servings: 1, item: main }];
-      if (main.r.cal * 2 <= target.cal * 0.7 && rand() < 0.5) chosen[0].servings = 2;
-      if (vegs.length && rand() < 0.85) {
-        const v = pick(vegs);
-        if (v.id !== main.id) chosen.push({ id: v.id, servings: 1, item: v });
-      }
-      const nSides = sides.length ? (rand() < 0.75 ? 1 : 0) + (rand() < 0.25 ? 1 : 0) : 0;
-      for (let k = 0; k < nSides; k++) {
-        const s = pick(sides);
-        if (!chosen.some((c) => c.id === s.id)) chosen.push({ id: s.id, servings: 1, item: s });
-      }
-      const t = zero();
-      chosen.forEach((c) => addTotals(t, c.item.r, c.servings));
+    const all = items; // every item in this meal that fits the person's preferences, with its role
+    const likes = new Set((prefs && prefs.likes) || []);
+    const NO_DOUBLE = /patty|nugget|sandwich|burger|biscuit|wrap|quesadilla|flatbread|chimichanga|hoagie|dog|potato|salad|bowl|platter|wings|cheesesteak/i;
+    const buns = all.filter((i) => /\b(bun|roll)\b/i.test(i.r.name) && i.r.cal <= 250);
+
+    // Build-your-own lines (La Sabrosa, the Pit's bowl station): base + protein + a couple of toppings.
+    const BASE_ST = /choose your base|build a bowl|greens & grains/i;
+    const BASE_NAME = /rice|quinoa|farro|grits|potato|greens|romaine|tortilla|bulgur|couscous|noodle/i;
+    const bases = all.filter((i) => BASE_ST.test(i.station) && BASE_NAME.test(i.r.name) && i.r.cal >= 10 && i.r.cal <= 320 && !/chips|shell/i.test(i.r.name));
+    const proteins = all.filter((i) => (/choose your protein|proteins/i.test(i.station) || BASE_ST.test(i.station)) && (i.r.protein || 0) >= 12 && !i.r.flag);
+    const toppings = all.filter((i) => /topping|top it off|additions|choose your toppings|greens|beans/i.test(i.station + ' ' + i.r.name) && i.r.cal > 0 && i.r.cal <= 160 && !/dressing|vinaigrette|sauce|oil|granola|crouton|fried onion|cranberr|goldfish/i.test(i.r.name) && !BASE_NAME.test(i.r.name));
+    const canBowl = bases.length && proteins.length && toppings.length;
+
+    function plateTotals(chosen) { const t = zero(); chosen.forEach((c) => addTotals(t, c.item.r, c.servings)); return t; }
+    function score(chosen, kind) {
+      const t = plateTotals(chosen);
       const calMiss = Math.abs(t.cal - target.cal) / Math.max(target.cal, 1);
       const proteinHit = Math.min(t.protein / Math.max(target.protein, 1), 1.4);
       const stations = new Set(chosen.map((c) => c.item.station)).size;
-      let score = -1.2 * calMiss + (target.proteinWeight || 0.8) * proteinHit;
-      if (chosen.some((c) => c.item.role === 'veg')) score += 0.12;
-      if (stations <= 2) score += 0.05;
-      if (t.cal > target.cal * 1.15) score -= 0.4;
-      if (!best || score > best.score) best = { score, chosen, totals: t };
+      let sc = -1.2 * calMiss + (target.proteinWeight || 0.8) * proteinHit;
+      if (chosen.some((c) => c.item.role === 'veg')) sc += 0.12;
+      if (kind === 'bowl') sc += 0.08; // a built bowl is how people actually eat there
+      sc -= Math.max(0, stations - 3) * 0.08; // walking to five stations is not a plate
+      if (t.cal > target.cal * 1.15) sc -= 0.4;
+      for (const c of chosen) if (likes.has(c.item.r.name)) sc += 0.18;
+      return { sc, t };
+    }
+
+    let best = null;
+    for (let n = 0; n < 600; n++) {
+      let chosen;
+      let kind = 'plate';
+      if (canBowl && rand() < 0.45) {
+        kind = 'bowl';
+        const base = pick(bases);
+        const area = base.station.split(/\s+[-–]\s+/)[0].toLowerCase();
+        let ps = proteins.filter((x) => opts.kind !== 'hall' || x.station.toLowerCase().startsWith(area) || x.station === base.station);
+        if (!ps.length) continue;
+        const fresh = ps.filter((x) => !avoid.has(x.id));
+        const p = pick(fresh.length ? fresh : ps);
+        chosen = [{ id: p.id, servings: !NO_DOUBLE.test(p.r.name) && p.r.cal * 2 <= target.cal * 0.6 && rand() < 0.4 ? 2 : 1, item: p }, { id: base.id, servings: 1, item: base }];
+        const tops = toppings.filter((x) => opts.kind !== 'hall' || x.station.toLowerCase().startsWith(area) || /top it off|handcrafted/i.test(x.station) === /build a bowl/i.test(base.station) && /top it off|handcrafted/i.test(x.station));
+        if (!tops.length) continue;
+        const nTop = 1 + Math.floor(rand() * 3);
+        for (let k = 0; k < nTop; k++) { const tp = pick(tops); if (!chosen.some((c) => c.id === tp.id)) chosen.push({ id: tp.id, servings: 1, item: tp }); }
+      } else {
+        const main = likes.size && rand() < 0.35 && pool.some((m) => likes.has(m.r.name)) ? pick(pool.filter((m) => likes.has(m.r.name))) : pick(pool);
+        chosen = [{ id: main.id, servings: 1, item: main }];
+        if (!NO_DOUBLE.test(main.r.name) && main.r.cal * 2 <= target.cal * 0.7 && rand() < 0.5) chosen[0].servings = 2;
+        if (/patty/i.test(main.r.name) && buns.length) { const b = buns.find((x) => /hamburger|burger/i.test(x.r.name)) || buns[0]; chosen.push({ id: b.id, servings: 1, item: b }); }
+        if (vegs.length && rand() < 0.85) {
+          const v = pick(vegs);
+          if (v.id !== main.id) chosen.push({ id: v.id, servings: 1, item: v });
+        }
+        const nSides = sides.length ? (rand() < 0.75 ? 1 : 0) + (rand() < 0.2 ? 1 : 0) : 0;
+        for (let k = 0; k < nSides; k++) {
+          const sd = pick(sides);
+          if (!chosen.some((c) => c.id === sd.id)) chosen.push({ id: sd.id, servings: 1, item: sd });
+        }
+      }
+      const { sc, t } = score(chosen, kind);
+      if (!best || sc > best.score) best = { score: sc, chosen, totals: t, kind };
     }
     return {
       items: best.chosen.map((c) => ({ id: c.id, servings: c.servings, name: c.item.r.name, station: c.item.station, serving: c.item.r.serving, cal: Math.round(c.item.r.cal * c.servings), protein: Math.round((c.item.r.protein || 0) * c.servings) })),
       totals: round(best.totals),
       score: best.score,
+      kind: best.kind,
     };
   }
 
@@ -217,7 +271,7 @@
   }
 
   function newState() {
-    return { goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [] }, weightLb: null, days: {}, ai: { provider: 'relay', key: '', model: '' } };
+    return { goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [], likes: [], dislikes: [] }, weightLb: null, days: {}, ai: { provider: 'relay', key: '', model: '' } };
   }
 
   function dayLog(state, now) {
@@ -294,6 +348,94 @@
     return out;
   }
 
+  // ---------- trends across saved days ----------
+  const HALL_IDS = ['pit', 'north'];
+  const WEEKDAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const dayOfWeek = (key) => new Date(key + 'T12:00:00').getDay();
+
+  // Walk every dining hall main dish in the history: fn(dayKey, locId, mealName, station, dish)
+  function eachHallMain(history, fn) {
+    for (const [dk, day] of Object.entries(history.days || {})) {
+      for (const locId of HALL_IDS) {
+        const meals = day[locId];
+        if (!meals) continue;
+        for (const [mealName, stations] of Object.entries(meals)) {
+          for (const [stName, ids] of stations) {
+            for (const i of ids) {
+              const d = history.dishes[i];
+              const r = { name: d[0], cal: d[1], protein: d[2], carbs: d[3], fat: d[4], tags: d[5] ? d[5].split(',') : [], flag: !!d[6] };
+              if (role(r, stName, 'hall') === 'main') fn(dk, locId, mealName, stName, r);
+            }
+          }
+        }
+      }
+    }
+  }
+
+  function menuTrends(history, todayKey) {
+    if (!history || !history.days) return null;
+    const dayKeys = Object.keys(history.days).sort();
+    const pastKeys = dayKeys.filter((k) => k < todayKey);
+    let records = 0;
+    for (const day of Object.values(history.days)) for (const meals of Object.values(day)) for (const st of Object.values(meals)) for (const [, ids] of st) records += ids.length;
+
+    // Which hall has more high-protein dinner mains (25 g or more), day by day.
+    const perDay = {};
+    const seen = {}; // dish name -> Set of day keys (dining halls only)
+    const where = {};
+    eachHallMain(history, (dk, loc, meal, st, r) => {
+      if (!seen[r.name]) { seen[r.name] = new Set(); where[r.name] = new Set(); }
+      seen[r.name].add(dk);
+      where[r.name].add(loc);
+      if (meal !== 'Dinner' || r.protein < 25) return;
+      perDay[dk] = perDay[dk] || { pit: new Set(), north: new Set() };
+      perDay[dk][loc].add(r.name);
+    });
+    const proteinDays = Object.keys(perDay).sort().filter((k) => history.days[k].pit && history.days[k].north && history.days[k].pit.Dinner && history.days[k].north.Dinner)
+      .map((k) => ({ day: k, pit: perDay[k].pit.size, north: perDay[k].north.size }));
+    const wins = { pit: 0, north: 0, tie: 0 };
+    proteinDays.forEach((d) => { wins[d.pit > d.north ? 'pit' : d.north > d.pit ? 'north' : 'tie'] += 1; });
+
+    // Dishes that keep coming back, and dishes tied to one weekday.
+    const names = Object.keys(seen);
+    const counted = names.map((n) => ({ name: n, days: seen[n].size, where: [...where[n]] }));
+    const regulars = counted.filter((d) => d.days >= 3 && d.days < dayKeys.length).sort((a, b) => b.days - a.days).slice(0, 5);
+    const everyDay = counted.filter((d) => d.days >= dayKeys.length - 1).length;
+    const weekly = [];
+    for (const n of names) {
+      const ds = [...seen[n]];
+      if (ds.length < 2) continue;
+      const w = new Set(ds.map(dayOfWeek));
+      if (w.size === 1) weekly.push({ name: n, weekday: WEEKDAY[[...w][0]], times: ds.length });
+    }
+    weekly.sort((a, b) => b.times - a.times || a.name.localeCompare(b.name));
+
+    // New today: mains on today's hall menus that never showed up before.
+    const fresh = [];
+    if (history.days[todayKey] && pastKeys.length) {
+      for (const n of names) {
+        const ds = seen[n];
+        if (ds.has(todayKey) && ds.size === 1) fresh.push(n);
+      }
+    }
+
+    // Best protein for the calories, among dishes that recur.
+    const lean = [];
+    const dishSeen = new Set();
+    eachHallMain(history, (dk, loc, meal, st, r) => {
+      if (dishSeen.has(r.name) || r.flag || r.cal < 120) return;
+      dishSeen.add(r.name);
+      lean.push({ name: r.name, protein: r.protein, cal: r.cal, per100: Math.round((r.protein / r.cal) * 1000) / 10, days: seen[r.name].size });
+    });
+    lean.sort((a, b) => b.per100 - a.per100);
+
+    return {
+      from: dayKeys[0], to: dayKeys[dayKeys.length - 1], days: dayKeys.length, records, dishes: history.dishes.length,
+      proteinDays, wins, regulars, everyDay, weekly: weekly.slice(0, 4), fresh: fresh.slice(0, 6),
+      lean: lean.filter((d) => d.days >= 2).slice(0, 3),
+    };
+  }
+
   // ---------- exercise ----------
   const MET = [
     [/run|jog|sprint/i, 9.8], [/lift|weights|gym|strength/i, 5], [/basketball|hoop/i, 7], [/soccer|football/i, 8],
@@ -349,6 +491,13 @@
         res.notes.push('Goals set: ' + state.goals.cal + ' cal, ' + state.goals.protein + 'g protein');
       } else if (a.type === 'set_mode') {
         if (['balanced', 'high-protein', 'lighter'].includes(a.mode)) { state.mode = a.mode; res.notes.push('Plate style: ' + a.mode.replace('-', ' ')); }
+      } else if (a.type === 'taste') {
+        const ref = index && index[a.n];
+        const r = ref && menu.recipes[ref.id];
+        const name = r ? r.name : String(a.name || '').slice(0, 80);
+        if (!name) continue;
+        setTaste(state.prefs, name, a.like === true ? true : a.like === false ? false : null);
+        res.notes.push(a.like === false ? "Won't suggest " + name + ' again' : a.like === true ? 'Saved ' + name + ' as a favorite' : 'Cleared ' + name);
       } else if (a.type === 'set_prefs') {
         if (['any', 'vegetarian', 'vegan'].includes(a.diet)) state.prefs.diet = a.diet;
         if (typeof a.noPork === 'boolean') state.prefs.noPork = a.noPork;
@@ -409,7 +558,8 @@
       'You are Deacon Plate, a friendly dining and fitness sidekick for a Wake Forest student. You do the tracking and planning so the student does as little work as possible.',
       'It is ' + now.toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' }) + '. Menu date: ' + menu.date + '.',
       'Daily goals: ' + state.goals.cal + ' cal, ' + state.goals.protein + 'g protein, ' + state.goals.carbs + 'g carbs, ' + state.goals.fat + 'g fat.' + (state.goalsSet ? '' : ' (These are the default label values. The student has not set personal goals yet.)'),
-      'Plate style: ' + state.mode + '. Food preferences: ' + JSON.stringify(state.prefs) + '.',
+      'Plate style: ' + state.mode + '. Food preferences: ' + JSON.stringify({ diet: state.prefs.diet, noPork: state.prefs.noPork, noGluten: state.prefs.noGluten, avoid: state.prefs.avoid }) + '.',
+      'Favorite dishes (suggest these when they are served): ' + ((state.prefs.likes || []).join('; ') || 'none yet') + '. Disliked dishes (never suggest): ' + ((state.prefs.dislikes || []).join('; ') || 'none') + '.',
       'Today so far: eaten ' + t.eaten.cal + ' cal and ' + t.eaten.protein + 'g protein; burned ' + t.burned + ' cal in workouts; ' + t.left + ' cal left. A good next meal is about ' + target.cal + ' cal with at least ' + target.protein + 'g protein.',
       "Today's log:\n" + log,
       '',
@@ -425,6 +575,7 @@
       '{"type":"recommend"}  to have the app pick the best hall and plate with its own math. Use this for a plain "where should I eat?".',
       '{"type":"set_goals","cal":0,"protein":0,"carbs":0,"fat":0}  only when the student states a goal.',
       '{"type":"set_mode","mode":"balanced|high-protein|lighter"}',
+      '{"type":"taste","n":<menu number>,"like":true}  when the student says they love or hate a dish ("like":false = never suggest it again). For a dish not on today\'s menu use "name" instead of "n".',
       '{"type":"set_prefs","diet":"any|vegetarian|vegan","noPork":false,"noGluten":false,"avoid":["peanut"]}',
       '{"type":"undo"}  remove the last logged entry.',
       'Rules: Only use menu numbers that appear above. Never invent nutrition numbers for menu items. Prefer places that are OPEN NOW. After a workout, lean the next meal toward protein and say why in a few words. The app prints the numbers for anything you log, so keep "reply" to one to three sentences and do not repeat totals. Be upbeat and brief. You are not a doctor or dietitian. If the student describes skipping meals to compensate, eating very little, or anything that sounds unhealthy, do not help with that; say kindly that you would rather help them fuel well, and suggest talking to Deacon Health.',
@@ -505,7 +656,7 @@
     return { reply, actions, index };
   }
 
-  const Engine = { fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
+  const Engine = { setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.Engine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);
