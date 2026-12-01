@@ -184,6 +184,12 @@
     };
   }
 
+  function sameKind(name) {
+    const m = String(name).toLowerCase().match(/soup|bisque|chili|stew|bagel|muffin|croissant|sandwich|wrap|smoothie|latte|coffee/);
+    if (!m) return '';
+    return /soup|bisque|chili|stew/.test(m[0]) ? 'soup' : /sandwich|wrap/.test(m[0]) ? 'sandwich' : m[0];
+  }
+
   // Put together a plate close to the target. Tries many combinations and keeps the best.
   // target: {cal, protein}. opts: {seed, avoidIds}
   function buildPlate(menu, meal, target, prefs, opts) {
@@ -254,12 +260,13 @@
         if (/patty/i.test(main.r.name) && buns.length) { const b = buns.find((x) => /hamburger|burger/i.test(x.r.name)) || buns[0]; chosen.push({ id: b.id, servings: 1, item: b }); }
         if (vegs.length && rand() < 0.85) {
           const v = pick(vegs);
-          if (v.id !== main.id && v.r.name !== main.r.name) chosen.push({ id: v.id, servings: 1, item: v });
+          if (v.id !== main.id && v.r.name !== main.r.name && !(sameKind(v.r.name) && sameKind(v.r.name) === sameKind(main.r.name))) chosen.push({ id: v.id, servings: 1, item: v });
         }
         const nSides = sides.length ? (rand() < 0.75 ? 1 : 0) + (rand() < 0.2 ? 1 : 0) : 0;
         for (let k = 0; k < nSides; k++) {
           const sd = pick(sides);
-          if (!chosen.some((c) => c.id === sd.id || c.item.r.name === sd.r.name)) chosen.push({ id: sd.id, servings: 1, item: sd });
+          // One soup, one bagel: two of the same kind of thing is not a plate.
+          if (!chosen.some((c) => c.id === sd.id || c.item.r.name === sd.r.name || (sameKind(c.item.r.name) && sameKind(c.item.r.name) === sameKind(sd.r.name)))) chosen.push({ id: sd.id, servings: 1, item: sd });
         }
       }
       const { sc, t } = score(chosen, kind);
