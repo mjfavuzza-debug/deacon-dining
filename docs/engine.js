@@ -262,6 +262,30 @@
     };
   }
 
+  // ---------- goals from a profile ----------
+  // Mifflin-St Jeor resting energy, times an activity factor, then adjusted for the goal.
+  // Floors keep a cut from going too low. Numbers are estimates, not medical advice.
+  const ACTIVITY = { sedentary: 1.2, light: 1.375, active: 1.55, very: 1.725 };
+  function calcGoals(p) {
+    const kg = (p.weightLb || 0) * 0.4536;
+    const cm = ((p.heightFt || 0) * 12 + (p.heightIn || 0)) * 2.54;
+    const age = p.age || 19;
+    if (!(kg > 25 && cm > 100)) return null;
+    const sexAdj = p.sex === 'male' ? 5 : p.sex === 'female' ? -161 : -78;
+    const bmr = 10 * kg + 6.25 * cm - 5 * age + sexAdj;
+    const tdee = bmr * (ACTIVITY[p.activity] || 1.375);
+    let cal = tdee;
+    if (p.goal === 'cut') cal = tdee - Math.min(500, tdee * 0.15);
+    if (p.goal === 'bulk') cal = tdee + Math.min(350, tdee * 0.1);
+    const floor = p.sex === 'male' ? 1500 : p.sex === 'female' ? 1200 : 1350;
+    cal = Math.max(floor, Math.round(cal / 50) * 50);
+    const perLb = p.goal === 'cut' ? 0.9 : p.goal === 'bulk' ? 0.8 : 0.7;
+    const protein = Math.min(220, Math.round((p.weightLb * perLb) / 5) * 5);
+    const fat = Math.round((cal * 0.28) / 9);
+    const carbs = Math.max(50, Math.round((cal - protein * 4 - fat * 9) / 4));
+    return { cal, protein, carbs, fat, maintenance: Math.round(tdee / 50) * 50, floored: cal === floor };
+  }
+
   // ---------- the day ----------
   const DEFAULT_GOALS = { cal: 2000, protein: 50, carbs: 275, fat: 78 }; // the reference values printed on US nutrition labels
 
@@ -271,7 +295,7 @@
   }
 
   function newState() {
-    return { calUrl: '', workoutPlan: { on: true, name: 'Lifting', min: 60 }, goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [], likes: [], dislikes: [] }, weightLb: null, days: {}, ai: { provider: 'relay', key: '', model: '' } };
+    return { calUrl: '', workoutPlan: { on: true, name: 'Lifting', min: 60 }, goals: Object.assign({}, DEFAULT_GOALS), goalsSet: false, mode: 'balanced', prefs: { diet: 'any', noPork: false, noGluten: false, avoid: [], likes: [], dislikes: [], favPlaces: [], avoidPlaces: [] }, weightLb: null, days: {}, ai: { provider: 'relay', key: '', model: '' } };
   }
 
   function dayLog(state, now) {
@@ -320,6 +344,7 @@
     const out = [];
     for (const loc of menu.locations) {
       if (opts.only && opts.only !== loc.id) continue;
+      if (!opts.only && (state.prefs.avoidPlaces || []).includes(loc.id)) continue;
       const am = activeMeal(loc, now);
       if (!am) continue;
       const plate = buildPlate(menu, am.meal, target, state.prefs, { seed: (opts.seed || 1) + loc.id.length * 7, avoidIds: opts.avoidIds, kind: loc.kind });
@@ -327,6 +352,7 @@
       let score = plate.score;
       if (am.status === 'open') score += 1; // somewhere you can eat now beats a better plate later
       if (loc.kind !== 'hall') score -= 0.1;
+      if ((state.prefs.favPlaces || []).includes(loc.id)) score += 0.25;
       out.push({ loc, meal: am.meal, status: am.status, plate, score, target });
     }
     out.sort((a, b) => b.score - a.score);
@@ -657,6 +683,7 @@
       'It is ' + now.toLocaleString('en-US', { weekday: 'long', hour: 'numeric', minute: '2-digit' }) + '. Menu date: ' + menu.date + '.',
       'Daily goals: ' + state.goals.cal + ' cal, ' + state.goals.protein + 'g protein, ' + state.goals.carbs + 'g carbs, ' + state.goals.fat + 'g fat.' + (state.goalsSet ? '' : ' (These are the default label values. The student has not set personal goals yet.)'),
       'Plate style: ' + state.mode + '. Food preferences: ' + JSON.stringify({ diet: state.prefs.diet, noPork: state.prefs.noPork, noGluten: state.prefs.noGluten, avoid: state.prefs.avoid }) + '.',
+      'Favorite places: ' + ((state.prefs.favPlaces || []).join(', ') || 'none') + '. Places they want to avoid (never suggest): ' + ((state.prefs.avoidPlaces || []).join(', ') || 'none') + '.' + (state.profile && state.profile.goal ? ' Their goal: ' + ({ cut: 'lose fat (cutting)', bulk: 'gain muscle (bulking)', maintain: 'maintain weight' })[state.profile.goal] + '.' : '') + (state.profile && state.profile.name ? ' Their first name: ' + String(state.profile.name).split(' ')[0] + '.' : ''),
       'Favorite dishes (suggest these when they are served): ' + ((state.prefs.likes || []).join('; ') || 'none yet') + '. Disliked dishes (never suggest): ' + ((state.prefs.dislikes || []).join('; ') || 'none') + '.',
       'Today so far: eaten ' + t.eaten.cal + ' cal and ' + t.eaten.protein + 'g protein; burned ' + t.burned + ' cal in workouts; ' + t.left + ' cal left. A good next meal is about ' + target.cal + ' cal with at least ' + target.protein + 'g protein.',
       "Today's log:\n" + log,
@@ -755,7 +782,7 @@
     return { reply, actions, index };
   }
 
-  const Engine = { planDay, setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
+  const Engine = { calcGoals, planDay, setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.Engine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -263,3 +263,64 @@ footer a { color: inherit; }
   .dial .fill, .meter .rail i { transition: none; }
   .plate.just-eaten .stamp { animation: none; }
 }
+
+/* ---------- first-visit setup ---------- */
+.onboard { position: fixed; inset: 0; z-index: 50; overflow-y: auto; background: var(--tray); padding: 28px 16px 60px; }
+body.setup-open { overflow: hidden; }
+.ob-card { max-width: 680px; margin: 0 auto; background: var(--white); border-radius: 24px; padding: 28px 28px 24px; }
+.ob-card.ob-first { background: var(--black); color: var(--white); padding: 36px 32px 32px; }
+.ob-steps { list-style: none; display: flex; gap: 6px; padding: 0; margin: 0 0 22px; font-size: 13px; color: var(--muted); }
+.ob-steps li { flex: 1; padding-top: 8px; border-top: 4px solid var(--tray-deep); }
+.ob-steps li.done { border-color: var(--gold); }
+.ob-steps li.now { border-color: var(--black); color: var(--ink); font-weight: 700; }
+.ob-first .ob-steps li { border-color: #33332e; color: #8d8d84; }
+.ob-first .ob-steps li.now { border-color: var(--gold-bright); color: var(--white); }
+.ob-brand { font-size: 22px; font-weight: 800; letter-spacing: -0.4px; }
+.ob-brand span { color: var(--gold-bright); }
+.ob-welcome h1 { font-size: 40px; line-height: 1.05; letter-spacing: -1px; margin: 26px 0 14px; font-weight: 800; }
+.ob-lede { color: #c9ccbf; font-size: 17px; margin: 0 0 26px; max-width: 46ch; }
+.ob-auth { display: grid; gap: 12px; justify-items: start; }
+.ob-auth .hint { color: #a7aa9e; max-width: 52ch; }
+.ob-signed { color: #c9ccbf; }
+.link-btn { background: transparent; color: var(--white); padding: 6px 0; text-decoration: underline; text-underline-offset: 4px; font-weight: 600; border-radius: 4px; }
+.link-btn:hover { background: transparent; color: var(--gold-bright); }
+.big-btn { padding: 13px 26px; font-size: 17px; }
+.ob-card h2 { font-size: 30px; margin: 0 0 4px; letter-spacing: -0.5px; }
+.ob-card h3 { font-size: 16px; margin: 22px 0 8px; }
+.ob-sub { color: var(--muted); margin: 0 0 16px; }
+.ob-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.ob-grid .wide, .ob-card label.wide { grid-column: 1 / -1; margin-top: 6px; }
+.pair { display: flex; align-items: center; gap: 6px; }
+.pair input { width: 100%; min-width: 0; }
+.pair i { font-style: normal; color: var(--muted); font-size: 14px; }
+.opts { display: grid; gap: 8px; }
+.opts.three { grid-template-columns: repeat(3, 1fr); }
+.opts.four { grid-template-columns: repeat(4, 1fr); }
+.opt { background: var(--white); color: var(--ink); border: 1.5px solid var(--line); border-radius: 14px; padding: 11px 12px; text-align: left; font-weight: 400; display: grid; gap: 2px; align-content: start; }
+.opt b { font-weight: 700; font-size: 15px; }
+.opt span { font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.opt:hover { background: var(--white); border-color: var(--ink); }
+.opt.on { border-color: var(--black); background: var(--black); color: var(--white); }
+.opt.on span { color: #c9ccbf; }
+.chips-wrap { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip-opt { background: var(--white); color: var(--ink); border: 1.5px solid var(--line); padding: 7px 14px; font-weight: 400; font-size: 14.5px; }
+.chip-opt:hover { background: var(--white); border-color: var(--ink); }
+.chip-opt.on { background: var(--black); border-color: var(--black); color: var(--white); }
+.goal-card { margin-top: 22px; background: var(--paper); border-radius: 14px; padding: 16px 18px; box-shadow: 0 1px 0 #d9d3bd; }
+.goal-card > p:first-child { margin: 0 0 6px; font-weight: 700; }
+.goal-nums { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.goal-nums b { font-size: 24px; font-weight: 800; letter-spacing: -0.4px; }
+.ob-how { margin: 6px 0 10px; padding-left: 22px; display: grid; gap: 4px; }
+.ob-nav { display: flex; gap: 8px; align-items: center; margin-top: 26px; padding-top: 16px; border-top: 1px solid var(--tray); }
+.ob-err { color: #9a3412; font-size: 14px; margin: 8px 0 0; min-height: 1em; }
+.ob-first .ob-err { color: #f3b38b; }
+#account-box p { margin: 0 0 8px; font-size: 14px; }
+#account-box .row { margin-bottom: 6px; }
+button.danger { color: #9a3412; border-color: #e7b9a3; }
+@media (max-width: 560px) {
+  .ob-card { padding: 22px 18px 18px; border-radius: 20px; }
+  .ob-welcome h1 { font-size: 32px; }
+  .opts.four { grid-template-columns: 1fr 1fr; }
+  .opts.three { grid-template-columns: 1fr 1fr 1fr; }
+  .ob-steps { font-size: 11px; }
+}

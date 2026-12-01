@@ -22,6 +22,7 @@ const assert = require('assert');
   const dom = new JSDOM(html, {
     runScripts: 'dangerously', url: 'https://example.test/', virtualConsole: vc, pretendToBeVisual: true,
     beforeParse(w) {
+      w.localStorage.setItem('deaconplate.v1', JSON.stringify({ onboarded: true })); // set-up already done
       // Pin the clock to Monday Nov 16, 2026, 6:30 pm
       const RealDate = w.Date; const fixed = new RealDate(2026, 10, 16, 18, 30).getTime();
       w.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(fixed); } static now() { return fixed; } };
@@ -134,6 +135,7 @@ const assert = require('assert');
   const dom2 = new JSDOM(html2, {
     runScripts: 'dangerously', url: 'https://mjfavuzza-debug.github.io/deacon-dining/', virtualConsole: vc, pretendToBeVisual: true,
     beforeParse(w2) {
+      w2.localStorage.setItem('deaconplate.v1', JSON.stringify({ onboarded: true }));
       const RealDate = w2.Date; const fixed = new RealDate(2026, 10, 16, 18, 30).getTime();
       w2.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(fixed); } static now() { return fixed; } };
       w2.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
@@ -187,6 +189,83 @@ const assert = require('assert');
   d2.querySelector('#plan [data-eat]').click();
   await wait(30);
   assert.ok(!/Dinner at/.test(t2('#plan')) || d2.querySelector('#plan .plate.eaten') === null, 'plan updates after eating');
+  // ---- third load: a brand-new visitor signs in with Google and goes through setup ----
+  const html3 = html.replace('window.DEACON_CONFIG = { relayUrl: "" }', 'window.DEACON_CONFIG = { relayUrl: "' + RELAY + '", googleClientId: "cid.apps.googleusercontent.com" }');
+  const calls3 = [];
+  const dom3 = new JSDOM(html3, {
+    runScripts: 'dangerously', url: 'https://mjfavuzza-debug.github.io/deacon-dining/', virtualConsole: vc, pretendToBeVisual: true,
+    beforeParse(w3) {
+      const RealDate = w3.Date; const fixed = new RealDate(2026, 10, 16, 18, 30).getTime();
+      w3.Date = class extends RealDate { constructor(...a) { if (a.length) super(...a); else super(fixed); } static now() { return fixed; } };
+      w3.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); };
+      w3.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); };
+      w3.google = { accounts: { id: { initialize(o) { w3.__gcb = o.callback; }, renderButton(el) { el.innerHTML = '<button id="fake-google">Continue with Google</button>'; } } } };
+      w3.fetch = async (url, opts) => {
+        calls3.push({ url, opts });
+        if (/\/auth\/google$/.test(url)) return { ok: true, status: 200, json: async () => ({ session: 'sess.sig', user: { name: 'Demon Deacon', email: 'deacon@wfu.edu' }, profile: null, updatedAt: 0 }) };
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      };
+    },
+  });
+  await wait(80);
+  const w3 = dom3.window, d3 = w3.document;
+  const t3 = (sel) => d3.querySelector(sel).textContent.replace(/\s+/g, ' ').trim();
+  const click3 = (sel) => { const el = d3.querySelector(sel); assert.ok(el, 'missing ' + sel); el.click(); };
+  assert.strictEqual(d3.querySelector('#onboard').hidden, false, 'setup opens on the first visit');
+  assert.ok(d3.querySelector('#fake-google'), 'Google button is shown');
+  await w3.__gcb({ credential: 'header.claims.sig' });
+  await wait(30);
+  assert.strictEqual(JSON.parse(calls3[0].opts.body).credential, 'header.claims.sig');
+  assert.ok(/About you/.test(t3('#onboard')), 'goes to the profile step');
+  assert.strictEqual(d3.querySelector('#ob-name').value, 'Demon Deacon', 'name comes from Google');
+  // try to skip ahead without answering
+  click3('[data-ob="next"]');
+  assert.ok(/Add your age/.test(t3('#ob-err')));
+  const fill = (id, v) => { d3.querySelector(id).value = v; d3.querySelector(id).dispatchEvent(new w3.Event('input', { bubbles: true })); };
+  fill('#ob-age', '19'); fill('#ob-ft', '5'); fill('#ob-in', '10'); fill('#ob-lb', '170');
+  click3('[data-ob-set="sex"][data-ob-val="male"]');
+  click3('[data-ob-set="activity"][data-ob-val="active"]');
+  click3('[data-ob-set="bodyType"][data-ob-val="athletic"]');
+  click3('[data-ob-set="goal"][data-ob-val="cut"]');
+  assert.ok(/2,350 calories/.test(t3('#ob-goals')) && /155g protein/.test(t3('#ob-goals')), t3('#ob-goals'));
+  click3('[data-ob="next"]');
+  assert.ok(/Plan your whole day/.test(t3('#onboard')));
+  d3.querySelector('#ob-cal').value = 'https://example.com/not-a-calendar';
+  click3('[data-ob="next"]');
+  assert.ok(/Secret address/.test(t3('#ob-err')), 'bad calendar link is caught');
+  d3.querySelector('#ob-cal').value = 'https://calendar.google.com/calendar/ical/me/private-1/basic.ics';
+  click3('[data-ob="next"]');
+  assert.ok(/What do you like to eat/.test(t3('#onboard')));
+  click3('[data-ob-toggle="avoid"][data-ob-val="peanuts"]');
+  click3('[data-ob-toggle="favPlaces"][data-ob-val="north"]');
+  click3('[data-ob-toggle="avoidPlaces"][data-ob-val="pit"]');
+  click3('[data-ob="next"]');
+  assert.strictEqual(d3.querySelector('#onboard').hidden, true, 'setup closes');
+  const st3 = JSON.parse(w3.localStorage.getItem('deaconplate.v1'));
+  assert.deepStrictEqual([st3.goals.cal, st3.goals.protein, st3.profile.bodyType, st3.prefs.avoidPlaces[0], st3.prefs.favPlaces[0], st3.calUrl.slice(-9), st3.account.email], [2350, 155, 'athletic', 'pit', 'north', 'basic.ics', 'deacon@wfu.edu']);
+  assert.ok(!/^The Pit/.test(t3('#pick h3')), 'the Pit is never the pick after skipping it');
+  assert.ok(/All set, Demon/.test(t3('#messages')));
+  await wait(1700);
+  const saveCall = calls3.find((c) => /\/profile\/save$/.test(c.url));
+  assert.ok(saveCall, 'profile is saved to the account');
+  assert.strictEqual(saveCall.opts.headers.Authorization, 'Bearer sess.sig');
+  const saved3 = JSON.parse(saveCall.opts.body).profile;
+  assert.ok(saved3.profile && !('calUrl' in saved3) && !('account' in saved3) && !('ai' in saved3), 'calendar link, session and keys never leave the device');
+  // settings shows the account
+  click3('#open-settings');
+  assert.ok(/Signed in with Google as deacon@wfu.edu/.test(t3('#account-box')));
+  click3('[data-acct="signout"]');
+  assert.ok(/as a guest/.test(t3('#account-box')));
+  console.log('SETUP  : signed in, profile set, goals 2,350 cal / 155g, the Pit skipped, saved to account');
+
+  // ---- fourth load: guest path, no relay configured ----
+  const dom4 = new JSDOM(html, { runScripts: 'dangerously', url: 'https://mjfavuzza-debug.github.io/deacon-dining/', virtualConsole: vc, pretendToBeVisual: true,
+    beforeParse(w4) { w4.HTMLDialogElement.prototype.showModal = function () { this.setAttribute('open', ''); }; w4.HTMLDialogElement.prototype.close = function () { this.removeAttribute('open'); }; } });
+  await wait(50);
+  const d4 = dom4.window.document;
+  assert.ok(/not turned on yet/.test(d4.querySelector('#gsi-btn').textContent), 'explains when Google sign-in is off');
+  d4.querySelector('[data-ob="guest"]').click();
+  assert.ok(/About you/.test(d4.querySelector('#onboard').textContent));
   assert.deepStrictEqual(errors, [], 'page errors: ' + errors.join('\n'));
   console.log('\npage test passed');
 })().catch((e) => { console.error('FAILED:', e.message); process.exit(1); });

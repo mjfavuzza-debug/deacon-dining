@@ -173,4 +173,29 @@ test('likes come back more, dislikes never', () => {
   assert.ok(!s.prefs.dislikes.includes(banned));
 });
 
+test('goals from body stats, with safe floors', () => {
+  const g = E.calcGoals({ heightFt: 5, heightIn: 10, weightLb: 170, age: 19, sex: 'male', activity: 'active', goal: 'maintain' });
+  // 77.1 kg, 177.8 cm: 10*77.1 + 6.25*177.8 - 95 + 5 = 1792; x1.55 = 2778
+  assert.strictEqual(g.cal, 2800);
+  assert.strictEqual(g.protein, 120);
+  const cut = E.calcGoals({ heightFt: 5, heightIn: 10, weightLb: 170, age: 19, sex: 'male', activity: 'active', goal: 'cut' });
+  assert.strictEqual(cut.cal, 2350); // 2778 minus 15% (417, under the 500 cap) = 2361
+  const tiny = E.calcGoals({ heightFt: 4, heightIn: 11, weightLb: 95, age: 20, sex: 'female', activity: 'sedentary', goal: 'cut' });
+  assert.strictEqual(tiny.cal, 1200, 'never below the floor');
+  assert.ok(tiny.floored);
+  assert.strictEqual(E.calcGoals({ weightLb: 0 }), null);
+});
+
+test('avoided places are skipped, favorites get a boost', () => {
+  const s = E.newState();
+  const all = E.rankLocations(menu, s, at(18), { seed: 4 }).map((r) => r.loc.id);
+  s.prefs.avoidPlaces = [all[0]];
+  assert.ok(!E.rankLocations(menu, s, at(18), { seed: 4 }).some((r) => r.loc.id === all[0]));
+  s.prefs.avoidPlaces = [];
+  const last = all[all.length - 1];
+  const before = E.rankLocations(menu, s, at(18), { seed: 4 }).find((r) => r.loc.id === last).score;
+  s.prefs.favPlaces = [last];
+  assert.ok(E.rankLocations(menu, s, at(18), { seed: 4 }).find((r) => r.loc.id === last).score > before);
+});
+
 console.log('\n' + passed + ' tests passed');
