@@ -90,6 +90,16 @@
     return { state: 'unknown', text: 'Check posted hours' };
   }
 
+  // How much of the current meal is left: { minsLeft, fracLeft } while open, else null.
+  function placeTiming(loc, now) {
+    const am = activeMeal(loc, now);
+    if (!am || am.status !== 'open') return null;
+    const h = parseHours(am.meal.hours);
+    if (!h) return null;
+    const mins = now.getHours() * 60 + now.getMinutes();
+    return { minsLeft: h.end - mins, fracLeft: Math.max(0, Math.min(1, (h.end - mins) / (h.end - h.start))) };
+  }
+
   // ---------- food ----------
   const EXTRA_STATION = /topping|add-?\s?ins|sauce|dressing|select breads|bagel|cereal|self serve|condiment|additions|top it off|beverage|drink|spreads|build your own pizza/i;
   // Build-your-own lines in the dining halls: fine as a protein, odd as an automatic side.
@@ -782,7 +792,7 @@
     return { reply, actions, index };
   }
 
-  const Engine = { calcGoals, planDay, setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
+  const Engine = { placeTiming, calcGoals, planDay, setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.Engine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

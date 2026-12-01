@@ -68,9 +68,63 @@
       '<button class="t-down" data-dislike="' + esc(name) + '" aria-label="Never suggest ' + esc(name) + '" title="Never suggest this">' + THUMB + '</button></span>';
   }
 
+  // ---------- motion ----------
+  const calm = () => { try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return true; } };
+  // Counts a number up or down to its new value (calories left on the dial).
+  function countTo(el, from, to, ms) {
+    if (!el) return;
+    if (calm() || from === to || typeof requestAnimationFrame !== 'function') { el.textContent = fmt(Math.abs(to)); return; }
+    const start = performance.now();
+    const step = (t) => {
+      const k = Math.min(1, (t - start) / ms);
+      const e = 1 - Math.pow(1 - k, 3);
+      el.textContent = fmt(Math.abs(Math.round(from + (to - from) * e)));
+      if (k < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }
+
+  // ---------- food icons (simple line drawings; the dining site has no photos) ----------
+  const ICON_PATHS = {
+    burger: '<path d="M5 11a7 5 0 0 1 14 0z"/><path d="M4 14h16"/><path d="M5 17h14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/>',
+    pizza: '<path d="M12 21 3.5 6a14 14 0 0 1 17 0z"/><circle cx="10" cy="10" r="1.2"/><circle cx="14" cy="13" r="1.2"/><circle cx="12" cy="16.5" r="1"/>',
+    bowl: '<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M8 8c0-2 2-2 2-4M12 8c0-2 2-2 2-4"/>',
+    salad: '<path d="M5 19C4 11 9 5 19 5c0 10-6 15-14 14z"/><path d="M5 19 14 10"/><path d="M10 14h-3M12 12V9"/>',
+    egg: '<path d="M12 3c3.5 0 6 5 6 9a6 6 0 0 1-12 0c0-4 2.5-9 6-9z"/><circle cx="12" cy="13" r="2.2"/>',
+    drumstick: '<path d="M14.5 4.5a5 5 0 0 1 4 6.5c-1 3-4.5 3.5-6.5 2.5l-3 3a2 2 0 1 1-2.5-2.5l3-3c-1-2-.5-5.5 2.5-6.5a5 5 0 0 1 2.5 0z"/>',
+    soup: '<path d="M3 11h18a9 9 0 0 1-18 0z"/><path d="M7 4c1 1 1 2 0 3M11 4c1 1 1 2 0 3M15 4c1 1 1 2 0 3"/>',
+    sandwich: '<path d="M3 9 12 4l9 5"/><path d="M3 9h18v3H3z"/><path d="M4 15h16"/><path d="M3 18h18"/>',
+    fries: '<path d="M6 10h12l-2 10H8z"/><path d="M8 10V4M11 10V3M14 10V4M16.5 10V6"/>',
+    fruit: '<circle cx="12" cy="14" r="6"/><path d="M12 8c0-2 1-4 3-5"/><path d="M12 8c-2-2-4-2-5-1"/>',
+    cup: '<path d="M6 8h12l-1.5 12h-9z"/><path d="M5 8h14"/><path d="M12 8 14 3"/>',
+    sweet: '<circle cx="12" cy="12" r="8"/><circle cx="9.5" cy="10" r="1"/><circle cx="14" cy="9.5" r="1"/><circle cx="13" cy="14.5" r="1"/><circle cx="9" cy="14" r="1"/>',
+    fish: '<path d="M3 12c4-6 10-6 14 0-4 6-10 6-14 0z"/><path d="M17 12l4-3v6z"/><circle cx="8" cy="11" r="0.8"/>',
+    plate: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4.5"/>',
+  };
+  const ICON_RULES = [
+    ['pizza', /pizza|flatbread|calzone/], ['burger', /burger|patty|slider/], ['fries', /fries|tots|hash brown|potato wedge/],
+    ['soup', /soup|chili|bisque|stew|gumbo/], ['fish', /salmon|cod|fish|tuna|shrimp|tilapia|mussel/],
+    ['egg', /egg|omelet|frittata|pancake|waffle|french toast|biscuit|bagel|oats|granola|cereal|grits/],
+    ['sandwich', /sandwich|wrap|hoagie|\bsub\b|quesadilla|cheesesteak|chimichanga|burrito|taco/],
+    ['drumstick', /chicken|wings|nugget|strips|tender|turkey|pork|beef|steak|lamb|tofu|meatball|chorizo|sausage|bacon|ham\b|brisket/],
+    ['salad', /salad|greens|kale|spinach|broccoli|vegetable|veggie|brussels|carrot|green bean|zucchini|slaw|romaine|cucumber|beets|cauliflower|peppers|onion|mushroom|asparagus|squash/],
+    ['bowl', /rice|bowl|noodle|lo mein|pasta|penne|linguine|cavatappi|primavera|curry|quinoa|couscous|farro|grain|beans|risotto/],
+    ['fruit', /fruit|apple|banana|berr|melon|grape|pineapple|orange|mango|yogurt|cottage cheese/],
+    ['cup', /milk|juice|tea\b|coffee|lemonade|shake|smoothie|soda|beverage/],
+    ['sweet', /cookie|brownie|cake|ice cream|dessert|pie\b|donut|muffin|oreo|skillet/],
+  ];
+  function iconFor(name, station) {
+    // The dish name decides first; the station only breaks a tie.
+    const pickBy = (txt) => { for (const [k, re] of ICON_RULES) if (re.test(txt)) return k; return null; };
+    const k = pickBy(String(name).toLowerCase()) || pickBy(String(station).toLowerCase()) || 'plate';
+    return '<span class="food-ico" aria-hidden="true"><svg viewBox="0 0 24 24">' + ICON_PATHS[k] + '</svg></span>';
+  }
+
   // ---------- the day (black area at the top) ----------
   const ARC = 270.2; // length of the dial's half circle
   let lastOffset = ARC;
+  let lastLeft = 0;
+  let introDone = false;
   const fmt = (n) => Number(n).toLocaleString('en-US');
 
   function meter(label, value, goal) {
@@ -87,13 +141,18 @@
       '<div class="dial' + (t.left < 0 ? ' over' : '') + '"><svg viewBox="0 0 200 112" aria-hidden="true">' +
       '<path class="track" d="M 14 100 A 86 86 0 0 1 186 100" fill="none" stroke-width="14" stroke-linecap="round"/>' +
       '<path class="fill" d="M 14 100 A 86 86 0 0 1 186 100" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="' + ARC + '" stroke-dashoffset="' + lastOffset + '"/></svg>' +
-      '<div class="dial-read"><b>' + fmt(Math.abs(t.left)) + '</b><span>calories ' + (t.left >= 0 ? 'left' : 'over') + ' of ' + fmt(t.budget) + '</span></div></div>' +
+      '<div class="dial-read"><b id="dial-num">' + fmt(Math.abs(lastLeft)) + '</b><span>calories ' + (t.left >= 0 ? 'left' : 'over') + ' of ' + fmt(t.budget) + '</span></div></div>' +
       '<div><div class="meters">' + meter('Protein', t.eaten.protein, state.goals.protein) + meter('Carbs', t.eaten.carbs, state.goals.carbs) + meter('Fat', t.eaten.fat, state.goals.fat) + '</div>' +
       '<div class="hero-foot"><div class="week" title="Last 7 days. Gold means you hit your protein goal.">' + week.map((d) => '<i class="' + (d.proteinHit ? 'hit' : d.logged ? 'logged' : '') + (d.today ? ' today' : '') + '">' + d.letter + '</i>').join('') + '</div>' +
       '<span>' + (hits ? 'Protein goal hit ' + hits + ' of the last 7 days. ' : '') + (t.burned ? 'Burned ' + fmt(t.burned) + ' in workouts, added to your budget.' : state.goalsSet ? 'Tell me about a workout and I add it to your budget.' : 'These are the standard label goals. Set your own in settings.') + '</span></div></div>';
     const fill = $('#today .fill');
-    requestAnimationFrame(() => { if (fill) fill.setAttribute('stroke-dashoffset', offset); });
+    if (!introDone) { $('#today').classList.add('intro'); setTimeout(() => $('#today').classList.remove('intro'), 1600); }
+    const go = () => { if (fill) fill.setAttribute('stroke-dashoffset', offset); };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(go)); else go();
+    countTo($('#dial-num'), lastLeft, t.left, introDone ? 600 : 1100);
     lastOffset = offset;
+    lastLeft = t.left;
+    introDone = true;
     renderLogged();
   }
 
@@ -145,7 +204,11 @@
   function renderPlaces() {
     $('#places').innerHTML = '<div class="places-inner">' + MENU.locations.map((l) => {
       const st = E.placeStatus(l, now());
-      return '<button class="place ' + st.state + (pickLoc === l.id ? ' on' : '') + '" data-place="' + esc(l.id) + '"' + (st.state === 'closed' ? ' disabled' : '') + '><span class="dot"></span><b>' + esc(l.name) + '</b><small>' + esc(st.text) + '</small></button>';
+      const tm = E.placeTiming(l, now());
+      const soon = tm && tm.minsLeft <= 45;
+      const text = soon ? 'Closes in ' + tm.minsLeft + ' min' : st.text;
+      return '<button class="place ' + st.state + (soon ? ' soon' : '') + (pickLoc === l.id ? ' on' : '') + '" data-place="' + esc(l.id) + '"' + (st.state === 'closed' ? ' disabled' : '') + '><span class="dot"></span><b>' + esc(l.name) + '</b><small>' + esc(text) + '</small>' +
+        (tm ? '<span class="time-left" title="Time left before it closes"><i style="width:' + Math.round(tm.fracLeft * 100) + '%"></i></span>' : '') + '</button>';
     }).join('') + '</div>';
   }
 
@@ -157,11 +220,13 @@
     opts = opts || {};
     const just = c.justEaten;
     c.justEaten = false;
-    return '<div class="plate' + (opts.mini ? ' mini' : '') + (c.eaten ? ' eaten' : '') + (just ? ' just-eaten' : '') + '">' +
+    const printing = !c.printed;
+    c.printed = true;
+    return '<div class="plate' + (opts.mini ? ' mini' : '') + (c.eaten ? ' eaten' : '') + (just ? ' just-eaten' : '') + (printing ? ' print' : '') + '">' +
       '<div class="stamp">Logged</div>' +
       '<h3>' + esc(c.title || c.locName) + '</h3>' +
       '<div class="where">' + (opts.top ? '<span class="tag top">Top pick</span>' : '') + (c.status === 'open' ? '<span class="tag open">Open now</span>' : c.status === 'later' ? '<span class="tag">Opens later</span>' : '') + esc(c.sub || '') + '</div><ul>' +
-      c.plate.items.map((i) => '<li><span class="what">' + (i.servings !== 1 ? i.servings + ' x ' : '') + esc(i.name) + (i.station ? '<span class="st">' + esc(i.station) + (i.serving ? ', ' + esc(i.serving) + (i.servings !== 1 ? ' each' : '') : '') + '</span>' : '') + '</span><span class="lead"></span><span class="nums">' + i.cal + ' cal, ' + i.protein + 'g protein</span>' + (c.eaten ? '' : tasteButtons(i.name)) + '</li>').join('') +
+      c.plate.items.map((i, n) => '<li style="--n:' + n + '">' + iconFor(i.name, i.station || '') + '<span class="what">' + (i.servings !== 1 ? i.servings + ' x ' : '') + esc(i.name) + (i.station ? '<span class="st">' + esc(i.station) + (i.serving ? ', ' + esc(i.serving) + (i.servings !== 1 ? ' each' : '') : '') + '</span>' : '') + '</span><span class="lead"></span><span class="nums">' + i.cal + ' cal, ' + i.protein + 'g protein</span>' + (c.eaten ? '' : tasteButtons(i.name)) + '</li>').join('') +
       '</ul><div class="total"><b>' + fmt(c.plate.totals.cal) + ' cal</b><b>' + c.plate.totals.protein + 'g protein</b><span>' + c.plate.totals.carbs + 'g carbs, ' + c.plate.totals.fat + 'g fat</span></div>' +
       '<div class="actions"><button class="gold" data-eat="' + id + '"' + (c.eaten ? ' disabled' : '') + '>' + (c.eaten ? 'Logged' : 'I ate this') + '</button>' +
       (c.shuffle && !c.eaten ? '<button class="quiet dark" data-shuffle="' + id + '">Shuffle</button>' : '') + '</div></div>';
@@ -185,7 +250,7 @@
       $('#pick').innerHTML = head + '<div class="panel"><p class="empty">' + (pickLoc ? 'Nothing here fits your food preferences right now. Tap another place above.' : 'Everything is closed for the rest of today. Check back in the morning.') + '</p></div>';
       return;
     }
-    $('#pick').innerHTML = head + plateHTML(pickId, { top: !pickLoc }) + (target.note ? '<p class="note">' + esc(target.note) + '</p>' : '') +
+    $('#pick').innerHTML = head + '<div class="printer"><div class="slot" aria-hidden="true"></div>' + plateHTML(pickId, { top: !pickLoc }) + '</div>' + (target.note ? '<p class="note">' + esc(target.note) + '</p>' : '') +
       (pickLoc ? '<p class="note"><button class="quiet dark small" data-place="">Back to the best place right now</button></p>' : '');
   }
   function renderPick() { newPick(); }
@@ -200,7 +265,9 @@
     box.innerHTML = chat.map((m) => {
       let html = '';
       if (m.text || (m.notes && m.notes.length)) {
-        html += '<div class="msg ' + m.who + (m.typing ? ' typing' : '') + '">' + esc(m.text) + (m.notes || []).map((n) => '<span class="logged' + (/^(Skipped|I need|Nothing)/.test(n) ? ' miss' : '') + '">' + esc(n) + '</span>').join('') + '</div>';
+        const fresh = !m.shown;
+        m.shown = true;
+        html += '<div class="msg ' + m.who + (m.typing ? ' typing' : '') + (fresh ? ' in' : '') + '"' + (m.typing ? ' aria-label="Thinking"' : '') + '>' + (m.typing ? '<span class="dots"><i></i><i></i><i></i></span>' : esc(m.text)) + (m.notes || []).map((n) => '<span class="logged' + (/^(Skipped|I need|Nothing)/.test(n) ? ' miss' : '') + '">' + esc(n) + '</span>').join('') + '</div>';
       }
       if (m.cards && m.cards.length) html += '<div class="msg bot wide">' + m.cards.map((id, i) => plateHTML(id, { mini: true, top: m.rank && i === 0 })).join('') + '</div>';
       return html;
@@ -512,7 +579,7 @@
       : m === 'off' ? 'AI chat is off right now. The buttons and simple phrases like "ran 30 minutes" still work.'
       : 'AI chat is on, using your own ' + (m === 'claude' ? 'Claude' : 'Gemini') + ' key.';
   }
-  function refreshAll() { renderBanner(); renderToday(); renderPlaces(); renderPick(); renderTrends(); renderBrowse(); renderHint(); }
+  function refreshAll() { renderGreeting(); renderBanner(); renderToday(); renderPlaces(); renderPick(); renderTrends(); renderBrowse(); renderHint(); }
 
   // ---------- events ----------
   document.addEventListener('click', (ev) => {
@@ -571,7 +638,7 @@
       const am = loc && E.activeMeal(loc, now());
       if (am) {
         const p = E.buildPlate(MENU, am.meal, E.mealTarget(state, now()), state.prefs, { seed, avoidIds: lastMains, kind: loc.kind });
-        if (p) c.plate = p;
+        if (p) { c.plate = p; c.printed = false; }
       }
       if (t.dataset.shuffle === pickId) drawPick(); else renderChat();
     } else if (t.dataset.add) {
@@ -779,7 +846,13 @@
   });
 
   // ---------- start ----------
-  $('#subtitle').textContent = now().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  function renderGreeting() {
+    const h = now().getHours();
+    const part = h < 5 ? 'Late night' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+    const first = state.profile && state.profile.name ? String(state.profile.name).split(' ')[0] : '';
+    $('#subtitle').innerHTML = '<b>' + esc(part + (first ? ', ' + first : '')) + '</b><span>' + esc(now().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' })) + '</span>';
+  }
+  renderGreeting();
   fillBrowseSelects();
   refreshAll();
   const firstName = state.profile && state.profile.name ? String(state.profile.name).split(' ')[0] : '';
