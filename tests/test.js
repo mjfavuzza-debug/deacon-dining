@@ -198,4 +198,38 @@ test('avoided places are skipped, favorites get a boost', () => {
   assert.ok(E.rankLocations(menu, s, at(18), { seed: 4 }).find((r) => r.loc.id === last).score > before);
 });
 
+test('meal plan: plan list or typed numbers, one swipe per hall visit, pace warnings', () => {
+  const s = E.newState();
+  const d = (k, h) => new Date(k + 'T' + String(h || 12).padStart(2, '0') + ':00:00');
+  // Picking a plan at the start of the term uses the full amounts.
+  E.setupWallet(s, d('2026-08-18'), { planId: 'base', fresh: true });
+  assert.deepStrictEqual([s.wallet.meals, s.wallet.oldGolds, s.wallet.dollars], [115, 70, 250]);
+  // Halfway through, someone types what is left instead.
+  E.setupWallet(s, d('2026-12-01'), { planId: 'blackplus', fresh: false, meals: '40', dollars: '120.50' });
+  assert.deepStrictEqual([s.wallet.meals, s.wallet.oldGolds, s.wallet.dollars], [40, null, 120.5]);
+  // Logging three dishes at the Pit is one swipe; a retail place is not.
+  E.swipeForHall(s, d('2026-12-01', 12), 'The Pit');
+  assert.strictEqual(E.swipeForHall(s, d('2026-12-01', 12), 'The Pit'), '');
+  assert.strictEqual(E.swipeForHall(s, d('2026-12-01', 12), "Zick's"), '');
+  assert.strictEqual(s.wallet.meals, 39);
+  assert.match(E.spend(s, d('2026-12-01'), 'dollars', 9.5, "Zick's"), /\$111\.00 left/);
+  const id = s.wallet.log[s.wallet.log.length - 1].id;
+  E.unspend(s, id);
+  assert.strictEqual(s.wallet.dollars, 120.5, 'undo puts the money back');
+  // Using 5 swipes a day with 35 left and two weeks to go runs out early.
+  for (let i = 0; i < 20; i++) E.spend(s, d('2026-12-05'), 'swipe');
+  const st = E.walletStatus(s, d('2026-12-05'));
+  assert.ok(st.warn.some((x) => /run out around/.test(x)), st.warn.join(' '));
+  assert.match(st.dollars.text, /plus \$300 more when spring starts/);
+  // Weekly plans start over on Thursday.
+  E.setupWallet(s, d('2026-12-01'), { planId: 'freedom', fresh: false, meals: 3, dollars: 10 });
+  E.refreshWallet(s, d('2026-12-03', 8));
+  assert.strictEqual(s.wallet.meals, 21);
+  // The built-in brain understands spending.
+  const out = E.localBrain('spent $8.25 at zick\'s', s, { locations: [{ id: 'zicks', name: "Zick's" }] }, d('2026-12-03'));
+  assert.deepStrictEqual(out.actions[0], { type: 'spend', what: 'dollars', amount: 8.25, place: "Zick's" });
+  E.applyActions(s, out.actions, { recipes: {} }, d('2026-12-03'), null);
+  assert.strictEqual(s.wallet.dollars, 1.75);
+});
+
 console.log('\n' + passed + ' tests passed');

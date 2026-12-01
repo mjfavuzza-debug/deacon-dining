@@ -32,6 +32,22 @@ globalThis.fetch = async () => new Response(JSON.stringify({ content: [{ type: '
 const empty = await worker.fetch(req(good, ORIGIN, '6.6.6.6'), env);
 assert.strictEqual(empty.status, 502, 'an empty answer is reported, not passed on as blank');
 assert.match((await empty.json()).error, /ran out of room/);
+const info = await (await worker.fetch(new Request('https://relay.test/'), env)).json();
+assert.strictEqual(info.photos, true, 'the app checks this before sending photos');
+// photos: only on the newest message, only real image types, and a daily cap
+let toClaude = null;
+globalThis.fetch = async (url, opts) => { toClaude = JSON.parse(opts.body); return new Response(JSON.stringify({ content: [{ type: 'text', text: '{"reply":"ok","actions":[]}' }] }), { status: 200 }); };
+const photoTurns = (img) => ({ system: 'You are Deacon Plate', turns: [{ who: 'me', text: 'what is this', image: img }] });
+const jpg = { media_type: 'image/jpeg', data: 'aGVsbG8=' };
+assert.strictEqual((await worker.fetch(req(photoTurns(jpg), ORIGIN, '8.8.8.1'), env)).status, 200);
+assert.deepStrictEqual(toClaude.messages[0].content[0], { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'aGVsbG8=' } });
+assert.strictEqual(toClaude.messages[0].content[1].text, 'what is this');
+assert.strictEqual((await worker.fetch(req(photoTurns({ media_type: 'application/pdf', data: 'aGVsbG8=' }), ORIGIN, '8.8.8.2'), env)).status, 400);
+assert.strictEqual((await worker.fetch(req(photoTurns({ media_type: 'image/jpeg', data: 'x'.repeat(2 * 1024 * 1024 + 1) }), ORIGIN, '8.8.8.3'), env)).status, 400);
+assert.strictEqual((await worker.fetch(req({ system: 'You are Deacon Plate', turns: [{ who: 'me', text: 'a', image: jpg }, { who: 'bot', text: 'b' }, { who: 'me', text: 'c' }] }, ORIGIN, '8.8.8.4'), env)).status, 400, 'old photos are not resent');
+let lastPhoto;
+for (let i = 0; i < 16; i++) lastPhoto = await worker.fetch(req(photoTurns(jpg), ORIGIN, '8.8.8.5'), env);
+assert.strictEqual(lastPhoto.status, 429, 'the 16th photo in a day is refused');
 // calendar route
 const calReq = (url, ip) => new Request('https://relay.test/calendar', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: ORIGIN, 'CF-Connecting-IP': ip }, body: JSON.stringify({ url }) });
 let fetched = null;

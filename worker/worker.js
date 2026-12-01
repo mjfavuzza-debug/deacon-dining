@@ -1,5 +1,6 @@
 // Deacon Plate relay: a Cloudflare Worker that holds the Claude API key so
-// people using the public link never need their own key.
+// people using the public link never need their own key. Also reads Google Calendar
+// links for the day planner and passes food photos to Claude for photo logging.
 //
 // Setup (Cloudflare dashboard, no install needed):
 //   1. Workers & Pages > Create > Worker > name it "deacon-plate" > Deploy.
@@ -12,11 +13,15 @@ const MODEL = 'claude-haiku-5-5';
 // Room for Claude to think through a harder request (like planning a meal after a workout)
 // and still write its answer. Haiku output costs $0.50 per million tokens, so this is cheap.
 const MAX_OUTPUT_TOKENS = 4000;
-const MAX_SYSTEM_CHARS = 60000; // the full menu prompt is about 30,000 characters
+const MAX_SYSTEM_CHARS = 90000; // the full menu prompt is about 45,000 characters with every campus place
 const MAX_TURN_CHARS = 2000;
 const MAX_TURNS = 12;
 const PER_VISITOR_PER_HOUR = 40;
 const MAX_CALENDAR_BYTES = 4 * 1024 * 1024;
+// Photo logging: the app shrinks each photo to about 1024 pixels before sending it.
+const PHOTOS_PER_VISITOR_PER_DAY = 15;
+const MAX_PHOTO_BASE64 = 2 * 1024 * 1024;
+const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 // Only the Deacon Plate page may use the relay. "null" is a page opened from a file on a laptop.
 const ALLOWED_ORIGINS = ['https://mjfavuzza-debug.github.io', 'null'];
@@ -32,6 +37,16 @@ function tooMany(ip) {
   hits.set(key, n);
   if (hits.size > 5000) hits.clear();
   return n > PER_VISITOR_PER_HOUR;
+}
+
+const photoHits = new Map();
+function tooManyPhotos(ip) {
+  const day = Math.floor(Date.now() / 86400000);
+  const key = ip + ':' + day;
+  const n = (photoHits.get(key) || 0) + 1;
+  photoHits.set(key, n);
+  if (photoHits.size > 5000) photoHits.clear();
+  return n > PHOTOS_PER_VISITOR_PER_DAY;
 }
 
 function cors(origin) {
@@ -51,7 +66,7 @@ export default {
   async fetch(request, env) {
     const origin = request.headers.get('Origin') || '';
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(origin) });
-    if (request.method === 'GET') return reply(200, { ok: true, service: 'Deacon Plate relay', ready: !!env.ANTHROPIC_API_KEY }, origin);
+    if (request.method === 'GET') return reply(200, { ok: true, service: 'Deacon Plate relay', ready: !!env.ANTHROPIC_API_KEY, photos: true }, origin);
     if (request.method !== 'POST') return reply(405, { error: 'Use POST.' }, origin);
     if (!ALLOWED_ORIGINS.includes(origin)) return reply(403, { error: 'This relay only works from the Deacon Plate page.' }, origin);
     if (!env.ANTHROPIC_API_KEY) return reply(500, { error: 'The relay has no Claude key yet. Add the ANTHROPIC_API_KEY secret in Cloudflare.' }, origin);
@@ -87,6 +102,19 @@ export default {
     }
     const messages = turns.map((t) => ({ role: t.who === 'me' ? 'user' : 'assistant', content: String(t.text || '').slice(0, MAX_TURN_CHARS) }));
     if (messages[0].role !== 'user') return reply(400, { error: 'Bad request.' }, origin);
+
+    // A photo is allowed only on the newest message. It is passed to Claude and not stored.
+    const last = turns[turns.length - 1];
+    if (turns.slice(0, -1).some((t) => t && t.image)) return reply(400, { error: 'Bad request.' }, origin);
+    if (last && last.image) {
+      const img = last.image;
+      if (last.who !== 'me' || !PHOTO_TYPES.includes(img.media_type) || typeof img.data !== 'string' || !img.data || img.data.length > MAX_PHOTO_BASE64 || !/^[A-Za-z0-9+/=]+$/.test(img.data)) {
+        return reply(400, { error: 'That photo could not be read. Try a smaller photo.' }, origin);
+      }
+      if (tooManyPhotos(ip)) return reply(429, { error: 'That is the photo limit for today. Tell me what you ate in words instead.' }, origin);
+      const m = messages[messages.length - 1];
+      m.content = [{ type: 'image', source: { type: 'base64', media_type: img.media_type, data: img.data } }, { type: 'text', text: m.content || 'What is on my plate?' }];
+    }
 
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',

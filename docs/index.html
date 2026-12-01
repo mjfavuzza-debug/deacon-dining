@@ -2,9 +2,16 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#000000">
 <title>Deacon Plate</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Deacon Plate">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,800&display=swap" rel="stylesheet">
@@ -34,6 +41,8 @@
 
       <section class="panel" id="logged" aria-label="Logged today"></section>
 
+      <section class="panel" id="wallet" aria-label="Meal plan"></section>
+
       <section class="panel" id="trends" aria-label="Menu trends"></section>
 
       <section class="panel" id="menus" aria-label="Browse menus">
@@ -60,6 +69,11 @@
           <button data-say="Undo">Undo last</button>
         </div>
         <form id="chat-form" class="chat-form" autocomplete="off">
+          <label class="cam" id="cam-label" title="Snap your food and I match it to the menu">
+            <input type="file" id="photo-input" accept="image/*" capture="environment" hidden>
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.5" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+            <span class="sr">Log a photo of your food</span>
+          </label>
           <input id="chat-input" type="text" placeholder="had the chicken teriyaki at North" aria-label="Message">
           <button type="submit" id="send">Send</button>
         </form>
@@ -67,6 +81,14 @@
       </section>
     </aside>
   </div>
+
+  <nav class="tabbar" id="tabbar" aria-label="Sections">
+    <button data-tab="today" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/></svg>Today</button>
+    <button data-tab="chat"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</button>
+    <button data-tab="wallet"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18M15 14.5h3"/></svg>Wallet</button>
+    <button data-tab="menus"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M8 10h8M8 14h8M8 18h5"/></svg>Menus</button>
+    <button data-tab="me"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4.5 4.5-6.5 8-6.5s7 2 8 6.5"/></svg>Me</button>
+  </nav>
 
   <footer>
     <p>Menus and nutrition come from <a href="https://dining.wfu.edu" target="_blank" rel="noopener">dining.wfu.edu</a> and are only as accurate as that site. Chick-fil-A numbers come from the chain's own nutrition page. This is a class project, not medical or nutrition advice. For allergies, check with dining staff.</p>
@@ -139,6 +161,33 @@
       <span class="spacer"></span>
       <button type="button" class="quiet dark" id="cancel-settings">Cancel</button>
       <button type="submit" id="save-settings">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="wallet-dlg">
+  <form method="dialog" id="wallet-form">
+    <h2>Your meal plan</h2>
+    <p class="hint">Deacon Plate can't read your real balance, since Wake only shows it after you sign in. Find it in your Google App Launcher under Deacon Dining, or on <a href="https://dining.wfu.edu/home/meal-plans/check-your-balance/" target="_blank" rel="noopener">Check Your Balance</a>, and enter it here once. After that, logging a Pit or North meal uses a swipe, and telling the chat "spent $9 at Zick's" takes it off your Food Dollars.</p>
+    <label>Which plan do you have?
+      <select id="wp-plan"></select>
+    </label>
+    <div id="wp-how" class="wp-how">
+      <label class="check"><input type="radio" name="wp-how" value="fresh"> My plan just started. Use the full amounts.</label>
+      <label class="check"><input type="radio" name="wp-how" value="left" checked> I've already used some. I'll enter what's left.</label>
+    </div>
+    <div id="wp-nums" class="grid3">
+      <label><span id="wp-meals-label">Meal swipes left</span> <input type="number" id="wp-meals" min="0" max="500" inputmode="numeric"></label>
+      <label id="wp-og-wrap">Old Golds left <input type="number" id="wp-og" min="0" max="200" inputmode="numeric"></label>
+      <label>Food Dollars left <input type="number" id="wp-dollars" min="0" max="5000" step="0.01" inputmode="decimal"></label>
+    </div>
+    <label class="check" id="wp-weekly-wrap"><input type="checkbox" id="wp-weekly"> My swipes reset every week</label>
+    <p class="ob-err" id="wp-err" role="alert"></p>
+    <div class="row">
+      <button type="button" class="quiet dark danger" id="wp-stop">Stop tracking</button>
+      <span class="spacer"></span>
+      <button type="button" class="quiet dark" id="wp-cancel">Cancel</button>
+      <button type="submit">Save</button>
     </div>
   </form>
 </dialog>

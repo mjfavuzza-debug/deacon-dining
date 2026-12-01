@@ -8,11 +8,11 @@ const assert = require('assert');
 (async () => {
   const html = fs.readFileSync(dir + '/index.html', 'utf8')
     .replace('<script src="config.js"></script>', '<script>window.DEACON_CONFIG = { relayUrl: "" };</script>')
-    .replace('<script src="history-data.js"></script>', '<script>' + fs.readFileSync(dir + '/history-data.js', 'utf8') + '</script>')
-    .replace('<script src="menu-data.js"></script>', '<script>' + fs.readFileSync(dir + '/menu-data.js', 'utf8') + '</script>')
-    .replace('<script src="engine.js"></script>', '<script>' + fs.readFileSync(dir + '/engine.js', 'utf8') + '</script>')
-    .replace('<script src="calendar.js"></script>', '<script>' + fs.readFileSync(dir + '/calendar.js', 'utf8') + '</script>')
-    .replace('<script src="app.js"></script>', '<script>' + fs.readFileSync(dir + '/app.js', 'utf8') + '</script>');
+    .replace('<script src="history-data.js"></script>', () => '<script>' + fs.readFileSync(dir + '/history-data.js', 'utf8') + '</script>')
+    .replace('<script src="menu-data.js"></script>', () => '<script>window.MENU = ' + fs.readFileSync(__dirname + '/fixture-menu.json', 'utf8') + ';</script>') // fixed Nov 16 menu so the test does not depend on today's dishes
+    .replace('<script src="engine.js"></script>', () => '<script>' + fs.readFileSync(dir + '/engine.js', 'utf8') + '</script>')
+    .replace('<script src="calendar.js"></script>', () => '<script>' + fs.readFileSync(dir + '/calendar.js', 'utf8') + '</script>')
+    .replace('<script src="app.js"></script>', () => '<script>' + fs.readFileSync(dir + '/app.js', 'utf8') + '</script>');
   const errors = [];
   const { VirtualConsole } = require('jsdom');
   const vc = new VirtualConsole();

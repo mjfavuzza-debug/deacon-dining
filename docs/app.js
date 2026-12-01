@@ -212,6 +212,13 @@
     }).join('') + '</div>';
   }
 
+  // ---------- Grubhub ----------
+  // Wake's mobile ordering runs through Grubhub (dining.wfu.edu/home/mobile-ordering, read Dec 1, 2026).
+  // Grubhub has no public ordering API, so this just opens Grubhub.
+  const GRUBHUB = { zicks: true, shortys: true };
+  const GRUBHUB_URL = 'https://www.grubhub.com/';
+  const ghLink = (locId) => GRUBHUB[locId] ? '<a class="gh" href="' + GRUBHUB_URL + '" target="_blank" rel="noopener" title="Opens Grubhub. Pick Wake Forest University as your campus, then sign in with your WFU email."><i></i>Order on Grubhub</a>' : '';
+
   // ---------- tickets ----------
   function registerCard(c) { cardSeq += 1; const id = 'c' + cardSeq; cards[id] = c; return id; }
 
@@ -229,7 +236,7 @@
       c.plate.items.map((i, n) => '<li style="--n:' + n + '">' + iconFor(i.name, i.station || '') + '<span class="what">' + (i.servings !== 1 ? i.servings + ' x ' : '') + esc(i.name) + (i.station ? '<span class="st">' + esc(i.station) + (i.serving ? ', ' + esc(i.serving) + (i.servings !== 1 ? ' each' : '') : '') + '</span>' : '') + '</span><span class="lead"></span><span class="nums">' + i.cal + ' cal, ' + i.protein + 'g protein</span>' + (c.eaten ? '' : tasteButtons(i.name)) + '</li>').join('') +
       '</ul><div class="total"><b>' + fmt(c.plate.totals.cal) + ' cal</b><b>' + c.plate.totals.protein + 'g protein</b><span>' + c.plate.totals.carbs + 'g carbs, ' + c.plate.totals.fat + 'g fat</span></div>' +
       '<div class="actions"><button class="gold" data-eat="' + id + '"' + (c.eaten ? ' disabled' : '') + '>' + (c.eaten ? 'Logged' : 'I ate this') + '</button>' +
-      (c.shuffle && !c.eaten ? '<button class="quiet dark" data-shuffle="' + id + '">Shuffle</button>' : '') + '</div></div>';
+      (c.shuffle && !c.eaten ? '<button class="quiet dark" data-shuffle="' + id + '">Shuffle</button>' : '') + (!c.eaten && !opts.mini ? ghLink(c.locId) : '') + '</div></div>';
   }
 
   function pickCards(only, count) {
@@ -264,15 +271,33 @@
     const box = $('#messages');
     box.innerHTML = chat.map((m) => {
       let html = '';
-      if (m.text || (m.notes && m.notes.length)) {
+      if (m.text || m.img || (m.notes && m.notes.length)) {
         const fresh = !m.shown;
         m.shown = true;
-        html += '<div class="msg ' + m.who + (m.typing ? ' typing' : '') + (fresh ? ' in' : '') + '"' + (m.typing ? ' aria-label="Thinking"' : '') + '>' + (m.typing ? '<span class="dots"><i></i><i></i><i></i></span>' : esc(m.text)) + (m.notes || []).map((n) => '<span class="logged' + (/^(Skipped|I need|Nothing)/.test(n) ? ' miss' : '') + '">' + esc(n) + '</span>').join('') + '</div>';
+        html += '<div class="msg ' + m.who + (m.typing ? ' typing' : '') + (fresh ? ' in' : '') + '"' + (m.typing ? ' aria-label="Thinking"' : '') + '>' + (m.img ? '<img class="snap" src="' + m.img + '" alt="Your photo">' : '') + (m.typing ? '<span class="dots"><i></i><i></i><i></i></span>' : esc(m.text)) + (m.notes || []).map((n) => '<span class="logged' + (/^(Skipped|I need|Nothing)/.test(n) ? ' miss' : '') + '">' + esc(n) + '</span>').join('') + (m.pay && !m.payDone ? payButtons(m.pay, chat.indexOf(m)) : '') + '</div>';
       }
       if (m.cards && m.cards.length) html += '<div class="msg bot wide">' + m.cards.map((id, i) => plateHTML(id, { mini: true, top: m.rank && i === 0 })).join('') + '</div>';
       return html;
     }).join('');
     box.scrollTop = box.scrollHeight;
+  }
+
+  // After food from a retail place: ask how they paid, so the wallet stays right.
+  function payButtons(where, i) {
+    const w = state.wallet;
+    const og = w && !(w.planId === 'forestry');
+    return '<span class="pay" role="group" aria-label="How did you pay?">' + (og ? '<button data-pay="oldgold" data-msg="' + i + '" data-where="' + esc(where) + '">Used an Old Gold</button>' : '') +
+      '<button data-pay="dollars" data-msg="' + i + '" data-where="' + esc(where) + '">Food Dollars</button><button data-pay="none" data-msg="' + i + '">Card or other</button></span>';
+  }
+  // Wallet bookkeeping after any food log. Returns {notes, pay}.
+  function afterFood(locName) {
+    const out = { notes: [], pay: '' };
+    if (!state.wallet || !locName) return out;
+    const sw = E.swipeForHall(state, now(), locName);
+    if (sw) out.notes.push(sw);
+    else if (!/^(the pit|north dining hall|off menu)$/i.test(locName)) out.pay = locName;
+    if (sw) { save(); renderWallet(); }
+    return out;
   }
 
   function leftLine() {
@@ -286,6 +311,7 @@
   function chatMode() {
     const p = state.ai.provider;
     if ((p === 'gemini' || p === 'claude') && state.ai.key) return p;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return 'off';
     if (RELAY_URL) return 'relay';
     if (state.ai.key) return p === 'claude' ? 'claude' : 'gemini'; // a key saved before the relay existed
     return 'off';
@@ -321,7 +347,7 @@
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': state.ai.key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: sys }] },
-        contents: turns.map((t) => ({ role: t.who === 'me' ? 'user' : 'model', parts: [{ text: t.text }] })),
+        contents: turns.map((t) => ({ role: t.who === 'me' ? 'user' : 'model', parts: (t.image ? [{ inlineData: { mimeType: t.image.media_type, data: t.image.data } }] : []).concat([{ text: t.text }]) })),
         generationConfig: { responseMimeType: 'application/json', temperature: 0.5 },
       }),
     });
@@ -372,7 +398,7 @@
     const res = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-api-key': state.ai.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: chosen || DEFAULT_MODEL.claude, max_tokens: 1024, system: sys, messages: turns.map((t) => ({ role: t.who === 'me' ? 'user' : 'assistant', content: t.text })) }),
+      body: JSON.stringify({ model: chosen || DEFAULT_MODEL.claude, max_tokens: 1024, system: sys, messages: turns.map((t) => ({ role: t.who === 'me' ? 'user' : 'assistant', content: t.image ? [{ type: 'image', source: { type: 'base64', media_type: t.image.media_type, data: t.image.data } }, { type: 'text', text: t.text }] : t.text })) }),
     });
     if (!res.ok) throw await errorFrom(res);
     const data = await res.json();
@@ -383,7 +409,7 @@
   function recentTurns() {
     const out = [];
     for (const m of chat.slice(-12)) {
-      const text = [m.text].concat(m.notes || []).filter(Boolean).join(' ');
+      const text = [m.photo ? '[photo of my food]' : '', m.text].concat(m.notes || []).filter(Boolean).join(' ');
       if (!text || m.typing) continue;
       if (out.length && out[out.length - 1].who === m.who) out[out.length - 1].text += '\n' + text;
       else out.push({ who: m.who, text });
@@ -392,24 +418,29 @@
     return out;
   }
 
-  async function send(text) {
+  async function send(text, photo) {
     text = String(text || '').trim();
-    if (!text || busy) return;
+    if ((!text && !photo) || busy) return;
     busy = true;
     $('#send').disabled = true;
-    say('me', text);
+    say('me', text, photo ? { img: photo.url, photo: true } : null);
     let out;
     if (chatMode() !== 'off') {
       chat.push({ who: 'bot', text: 'Thinking...', typing: true });
       renderChat();
       try {
         const sys = E.buildSystemPrompt(state, MENU, now());
-        const raw = await callAI(sys.text, recentTurns());
+        const turns = recentTurns();
+        if (photo && turns.length) turns[turns.length - 1].image = { media_type: 'image/jpeg', data: photo.data };
+        const raw = await callAI(sys.text, turns);
         out = E.parseModelReply(raw);
         out.index = sys.index;
       } catch (e) {
-        out = E.localBrain(text, state, MENU, now());
-        out.reply = (e.message || 'The AI could not be reached.') + '\nUsing my built-in brain for now. ' + out.reply;
+        if (photo) out = { reply: (e.message || 'The AI could not be reached.') + ' I need the AI to read photos, so try again in a minute, or tap what you ate in Menus.', actions: [] };
+        else {
+          out = E.localBrain(text, state, MENU, now());
+          out.reply = (e.message || 'The AI could not be reached.') + '\nUsing my built-in brain for now. ' + out.reply;
+        }
       }
       chat.pop();
     } else {
@@ -430,12 +461,21 @@
     if (res.recommend) {
       const c = pickId && cards[pickId];
       pickLine = c
-        ? '\n' + c.locName + ': ' + c.plate.items.map((i) => (i.servings !== 1 ? i.servings + ' x ' : '') + i.name).join(', ') + ' (' + c.plate.totals.cal + ' cal, ' + c.plate.totals.protein + 'g protein). It is on the ticket, with a shuffle button if you want something else.'
+        ? '\n' + c.locName + ': ' + c.plate.items.map((i) => (i.servings !== 1 ? i.servings + ' x ' : '') + i.name).join(', ') + ' (' + c.plate.totals.cal + ' cal, ' + c.plate.totals.protein + 'g protein). ' + (isPhone() ? 'The ticket is on the Today tab' : 'It is on the ticket') + ', with a shuffle button if you want something else.'
         : '\nEverything I track is closed for the rest of today.';
     }
-    if (res.planDay) { openPlan(true); pickLine += '\nYour plan for the rest of today is up top.'; } else if (planOpen) renderPlan();
+    if (res.planDay) { openPlan(true); pickLine += isPhone() ? '\nYour plan for the rest of today is on the Today tab.' : '\nYour plan for the rest of today is up top.'; } else if (planOpen) renderPlan();
     const logged = (out.actions || []).some((a) => /^log_|undo/.test(a.type));
-    say('bot', (out.reply || (res.notes.length ? 'Done.' : 'Okay.')) + pickLine + (logged ? '\n' + leftLine() : ''), { notes: res.notes, cards: cardIds });
+    // Food from a retail place: ask how they paid.
+    let pay = '';
+    if (state.wallet) {
+      for (const a of out.actions || []) {
+        const ref = a && a.type === 'log_food' && out.index && out.index[a.n];
+        if (ref && !/^(the pit|north dining hall)$/i.test(ref.loc)) pay = ref.loc;
+      }
+      if ((out.actions || []).some((a) => a && a.type === 'spend')) { pay = ''; renderWallet(); }
+    }
+    say('bot', (out.reply || (res.notes.length ? 'Done.' : 'Okay.')) + pickLine + (logged ? '\n' + leftLine() : ''), { notes: res.notes, cards: cardIds, pay });
     busy = false;
     $('#send').disabled = false;
   }
@@ -510,7 +550,7 @@
     const meal = loc.meals[Number($('#b-meal').value) || 0];
     const q = $('#b-search').value.trim().toLowerCase();
     if (!meal) { $('#browse').innerHTML = '<p class="note">No menu published.</p>'; return; }
-    let html = loc.note ? '<p class="note">' + esc(loc.note) + '</p>' : '';
+    let html = (loc.note ? '<p class="note">' + esc(loc.note) + '</p>' : '') + (GRUBHUB[loc.id] ? '<p class="note">' + ghLink(loc.id) + ' Skip the line: order ahead for pickup.</p>' : '');
     let shown = 0;
     for (const st of meal.stations) {
       const rows = st.items.map((id) => ({ id, r: MENU.recipes[id] })).filter((x) => x.r && E.okForPrefs(x.r, state.prefs) && (!q || x.r.name.toLowerCase().includes(q) || st.name.toLowerCase().includes(q)));
@@ -537,6 +577,7 @@
     showKeyFields();
     renderTastes();
     renderAccountBits();
+    renderInstall();
     $('#settings').showModal();
   }
   function saveSettings() {
@@ -579,7 +620,7 @@
       : m === 'off' ? 'AI chat is off right now. The buttons and simple phrases like "ran 30 minutes" still work.'
       : 'AI chat is on, using your own ' + (m === 'claude' ? 'Claude' : 'Gemini') + ' key.';
   }
-  function refreshAll() { renderGreeting(); renderBanner(); renderToday(); renderPlaces(); renderPick(); renderTrends(); renderBrowse(); renderHint(); }
+  function refreshAll() { renderGreeting(); renderBanner(); renderToday(); renderPlaces(); renderPick(); renderTrends(); renderBrowse(); renderHint(); renderWallet(); }
 
   // ---------- events ----------
   document.addEventListener('click', (ev) => {
@@ -626,7 +667,8 @@
       if (!fromChat) drawPick();
       c.justEaten = fromChat;
       if (planOpen) renderPlan();
-      say('bot', 'Logged the ' + c.locName + ' plate: ' + c.plate.totals.cal + ' cal, ' + c.plate.totals.protein + 'g protein.\n' + leftLine());
+      const paid = afterFood(c.locName);
+      say('bot', 'Logged the ' + c.locName + ' plate: ' + c.plate.totals.cal + ' cal, ' + c.plate.totals.protein + 'g protein.\n' + leftLine(), { notes: paid.notes, pay: paid.pay });
       renderToday();
       if (fromChat) newPick();
     } else if (t.dataset.shuffle) {
@@ -648,13 +690,27 @@
       save();
       t.textContent = 'Added';
       setTimeout(() => { t.textContent = '+ Ate'; }, 900);
-      say('bot', 'Logged ' + e.name + ': ' + e.cal + ' cal, ' + e.protein + 'g protein.\n' + leftLine());
+      const paid = afterFood(t.dataset.loc);
+      say('bot', 'Logged ' + e.name + ': ' + e.cal + ' cal, ' + e.protein + 'g protein.\n' + leftLine(), { notes: paid.notes, pay: paid.pay });
       renderToday(); renderPick();
     } else if (t.dataset.remove) {
       const log = E.dayLog(state, now());
       const i = log.findIndex((e) => e.id === t.dataset.remove);
       if (i !== -1) log.splice(i, 1);
       save(); renderToday(); renderPick();
+    } else if (t.dataset.pay) {
+      const m = chat[Number(t.dataset.msg)];
+      if (m) m.payDone = true;
+      if (t.dataset.pay === 'oldgold') { const n = E.spend(state, now(), 'oldgold', 1, t.dataset.where); save(); renderWallet(); say('bot', n + '.'); }
+      else if (t.dataset.pay === 'dollars') {
+        renderChat();
+        const inp = $('#chat-input');
+        inp.value = 'spent $ at ' + t.dataset.where;
+        inp.focus();
+        inp.setSelectionRange(7, 7);
+      } else renderChat();
+    } else if (t.dataset.w) {
+      walletAction(t.dataset.w, t);
     } else if (t.dataset.say) {
       send(t.dataset.say);
     } else if (t.dataset.fill) {
@@ -801,6 +857,7 @@
     if (!box) return;
     const p = state.profile || {};
     box.innerHTML = '<p>' + (p.name ? esc(p.name) + ', ' : '') + 'your profile, goals and log are saved on this device only. Using another phone or laptop means setting up there too.</p>' +
+      '<div id="install-box"></div>' +
       '<div class="row"><button type="button" class="quiet dark small" data-acct="edit">Edit my profile</button><button type="button" class="quiet dark small danger" data-acct="reset">Erase everything on this device</button></div>';
   }
 
@@ -845,6 +902,189 @@
     }
   });
 
+  // ---------- wallet: meal swipes and Food Dollars (saved on this device only) ----------
+  const money = (n) => '$' + Number(n).toFixed(2);
+  function renderWallet() {
+    const box = $('#wallet');
+    if (!box) return;
+    const w = state.wallet;
+    if (!w) {
+      box.innerHTML = '<div class="wallet-head"><h2>Meal plan</h2></div><div class="wallet-empty"><p>Keep track of your meal swipes and Food Dollars. Enter your balance once and Deacon Plate counts a swipe each time you log a Pit or North meal, and warns you if you are on pace to run out.</p><button class="gold" data-w="setup">Set up my meal plan</button></div>';
+      return;
+    }
+    const st = E.walletStatus(state, now());
+    const plan = st.plan;
+    const pct = (left, start) => start > 0 ? Math.max(0, Math.min(100, Math.round((left / start) * 100))) : 0;
+    let cards = '';
+    if (st.meals) {
+      cards += '<div class="wcard"><div class="big">' + st.meals.left + '<small>' + (w.weekly ? 'swipes left this week' : 'meal swipes left') + '</small></div>' +
+        (!w.weekly && st.meals.start ? '<div class="rail"><i style="width:' + pct(st.meals.left, st.meals.start) + '%"></i></div>' : '') +
+        '<p>' + esc(st.meals.text) + '</p><div class="wbtns"><button class="small" data-w="swipe">Used a swipe</button></div></div>';
+    }
+    if (st.oldGolds) {
+      cards += '<div class="wcard"><div class="big">' + st.oldGolds.left + '<small>Old Golds left</small></div>' +
+        '<div class="rail"><i style="width:' + pct(st.oldGolds.left, st.oldGolds.start) + '%"></i></div>' +
+        '<p>Combo meals at retail spots. They expire with your swipes.</p><div class="wbtns"><button class="small" data-w="oldgold">Used an Old Gold</button></div></div>';
+    }
+    cards += '<div class="wcard"><div class="big">' + money(w.dollars) + '<small>Food Dollars</small></div>' +
+      (st.dollars.start ? '<div class="rail"><i style="width:' + pct(w.dollars, st.dollars.start) + '%"></i></div>' : '') +
+      '<p>' + esc(st.dollars.text) + '</p><form data-w-spend><span>$</span><input type="number" min="0" step="0.01" inputmode="decimal" placeholder="9.50" aria-label="Amount spent"><button class="small" type="submit">Spent</button></form></div>';
+    const recent = (w.log || []).slice(-4).reverse();
+    const when = (t) => new Date(t).toLocaleDateString('en-US', { weekday: 'short' }) + ' ' + new Date(t).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    box.innerHTML = '<div class="wallet-head"><h2>Meal plan' + (plan ? ': ' + esc(plan.name) : '') + '</h2><button class="quiet dark small" data-w="setup">Update balance</button></div>' +
+      '<div class="wallet-grid">' + cards + '</div>' +
+      st.warn.map((x) => '<p class="wwarn">' + esc(x) + '</p>').join('') +
+      (recent.length ? '<ul class="wlog">' + recent.map((e) => '<li><span>' + (e.what === 'dollars' ? money(e.amt) + ' Food Dollars' : e.from === 'oldGolds' || e.what === 'oldgold' ? '1 Old Gold' : '1 swipe') + (e.where ? ' at ' + esc(e.where) : '') + ' <span class="meta">' + when(e.t) + '</span></span><button class="x" data-w="undo" data-id="' + esc(e.id) + '" aria-label="Undo">&times;</button></li>').join('') + '</ul>' : '') +
+      '<p class="note">Your real balance is in your Google App Launcher under Deacon Dining. If the numbers drift, tap Update balance.</p>';
+  }
+
+  function walletAction(what, el) {
+    if (what === 'setup') { openWalletSetup(); return; }
+    if (what === 'swipe' || what === 'oldgold') {
+      const n = E.spend(state, now(), what, 1, '');
+      save(); renderWallet();
+      if (n) toastLine(n);
+    } else if (what === 'undo') {
+      E.unspend(state, el.dataset.id);
+      save(); renderWallet();
+    }
+  }
+  function toastLine(text) { say('bot', text + '.'); }
+
+  document.addEventListener('submit', (ev) => {
+    const f = ev.target.closest('[data-w-spend]');
+    if (!f) return;
+    ev.preventDefault();
+    const v = parseFloat(f.querySelector('input').value);
+    if (!(v > 0)) return;
+    const n = E.spend(state, now(), 'dollars', v, '');
+    save(); renderWallet();
+    if (n) toastLine(n);
+  });
+
+  function openWalletSetup() {
+    const w = state.wallet;
+    $('#wp-plan').innerHTML = E.PLANS.map((p) => '<option value="' + p.id + '">' + esc(p.name + (p.weekly ? ' (weekly)' : '') + ': ' + p.note + ', $' + p.dollars + ' Food Dollars') + '</option>').join('') + '<option value="">Not listed, or I\'ll type my own numbers</option>';
+    $('#wp-plan').value = w ? w.planId : 'blackplus';
+    const how = document.querySelector('input[name="wp-how"][value="left"]');
+    how.checked = true;
+    if (w) { $('#wp-meals').value = w.meals; $('#wp-og').value = w.oldGolds === null || w.oldGolds === undefined ? '' : w.oldGolds; $('#wp-dollars').value = w.dollars; $('#wp-weekly').checked = !!w.weekly; }
+    else fillPlanNumbers();
+    $('#wp-stop').hidden = !w;
+    $('#wp-err').textContent = '';
+    syncWalletForm();
+    $('#wallet-dlg').showModal();
+  }
+  function fillPlanNumbers() {
+    const p = E.planById($('#wp-plan').value);
+    if (!p) return;
+    $('#wp-meals').value = p.meals; $('#wp-og').value = p.oldGolds || ''; $('#wp-dollars').value = p.dollars;
+  }
+  function syncWalletForm() {
+    const p = E.planById($('#wp-plan').value);
+    const fresh = p && document.querySelector('input[name="wp-how"]:checked').value === 'fresh';
+    $('#wp-how').hidden = !p;
+    $('#wp-nums').hidden = !!fresh;
+    $('#wp-og-wrap').hidden = !(p && p.oldGolds);
+    $('#wp-weekly-wrap').hidden = !!p;
+    const weekly = p ? p.weekly : $('#wp-weekly').checked;
+    $('#wp-meals-label').textContent = weekly ? 'Swipes left this week' : 'Meal swipes left';
+  }
+  $('#wp-plan').addEventListener('change', () => { fillPlanNumbers(); syncWalletForm(); });
+  $('#wallet-form').addEventListener('change', syncWalletForm);
+  $('#wp-cancel').addEventListener('click', () => $('#wallet-dlg').close());
+  $('#wp-stop').addEventListener('click', () => { delete state.wallet; save(); $('#wallet-dlg').close(); renderWallet(); });
+  $('#wallet-form').addEventListener('submit', (ev) => {
+    const planId = $('#wp-plan').value;
+    const fresh = !!E.planById(planId) && document.querySelector('input[name="wp-how"]:checked').value === 'fresh';
+    const meals = $('#wp-meals').value, dollars = $('#wp-dollars').value;
+    if (!fresh && (meals === '' || dollars === '' || +meals < 0 || +dollars < 0)) { ev.preventDefault(); $('#wp-err').textContent = 'Enter how many swipes and Food Dollars you have left. Use 0 if none.'; return; }
+    E.setupWallet(state, now(), { planId, fresh, meals, oldGolds: $('#wp-og').value, dollars, weekly: $('#wp-weekly').checked });
+    save();
+    renderWallet();
+  });
+
+  // ---------- photo logging ----------
+  // The photo is shrunk on the phone, sent to the AI with this one message, and not saved anywhere.
+  const PHOTO_LIMIT = 15;
+  // Older relays drop the photo, so check that this one can see pictures before sending any.
+  let relayPhotos = null;
+  async function relayHasPhotos() {
+    if (relayPhotos !== null) return relayPhotos;
+    try { const r = await fetch(RELAY_URL, { method: 'GET' }); relayPhotos = !!(r.ok && (await r.json()).photos); } catch (e) { relayPhotos = false; }
+    return relayPhotos;
+  }
+  function photosToday() { const k = E.dayKey(now()); return state.photoDay && state.photoDay.k === k ? state.photoDay.n : 0; }
+  function shrinkPhoto(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const max = 1024;
+        const k = Math.min(1, max / Math.max(img.width, img.height));
+        const c = document.createElement('canvas');
+        c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        const dataUrl = c.toDataURL('image/jpeg', 0.8);
+        resolve({ url: dataUrl, data: dataUrl.split(',')[1] });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('That file could not be opened as a photo.')); };
+      img.src = url;
+    });
+  }
+  $('#photo-input').addEventListener('change', async (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    ev.target.value = '';
+    if (!file) return;
+    if (chatMode() === 'off') { say('bot', 'Photo logging needs the AI chat, which is off right now. Tap what you ate in Menus instead.'); return; }
+    if (chatMode() === 'relay' && !(await relayHasPhotos())) { say('bot', "Photo logging turns on once Deacon Plate's relay is updated. For now, tell me what you ate in words."); return; }
+    if (photosToday() >= PHOTO_LIMIT) { say('bot', "That's " + PHOTO_LIMIT + ' photos today, the daily limit. Tell me what you ate in words, or tap it in Menus.'); return; }
+    let photo;
+    try { photo = await shrinkPhoto(file); } catch (e) { say('bot', e.message); return; }
+    state.photoDay = { k: E.dayKey(now()), n: photosToday() + 1 };
+    save();
+    const caption = $('#chat-input').value.trim();
+    $('#chat-input').value = '';
+    send(caption || 'What is on my plate? Match it to the menu.', photo);
+  });
+
+  // ---------- phone: tabs, home screen app, offline ----------
+  function setTab(tab) {
+    if (tab === 'me') { openSettings(); return; }
+    document.body.dataset.tab = tab;
+    document.querySelectorAll('#tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === tab));
+    window.scrollTo(0, 0);
+    if (tab === 'chat') { const box = $('#messages'); box.scrollTop = box.scrollHeight; }
+  }
+  document.body.dataset.tab = 'today';
+  $('#tabbar').addEventListener('click', (ev) => { const b = ev.target.closest('button[data-tab]'); if (b) setTab(b.dataset.tab); });
+  const isPhone = () => window.matchMedia && window.matchMedia('(max-width: 640px)').matches;
+
+  let installEvent = null;
+  window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvent = e; renderInstall(); });
+  function renderInstall() {
+    const box = $('#install-box');
+    if (!box) return;
+    const standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+    const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+    box.innerHTML = standalone ? '<p>Deacon Plate is on your home screen.</p>'
+      : installEvent ? '<p>Add Deacon Plate to your home screen so it opens like an app.</p><button type="button" class="quiet dark small" id="install-btn">Add to home screen</button>'
+      : ios ? '<p>To add it to your home screen: in Safari, tap the Share button, then <b>Add to Home Screen</b>.</p>'
+      : '<p>On a phone, use your browser menu and choose <b>Add to Home screen</b> or <b>Install app</b>.</p>';
+    const btn = $('#install-btn');
+    if (btn) btn.addEventListener('click', async () => { installEvent.prompt(); await installEvent.userChoice; installEvent = null; renderInstall(); });
+  }
+  function renderOffline() {
+    if (!navigator.onLine) { const b = $('#banner'); if (b && !b.querySelector('.offline')) b.insertAdjacentHTML('afterbegin', '<div class="banner offline">You are offline. Showing the last menu saved on this device. Chat uses the built-in brain until you reconnect.</div>'); }
+    else renderBanner();
+  }
+  window.addEventListener('online', renderOffline);
+  window.addEventListener('offline', renderOffline);
+  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* app still works without it */ }); });
+  }
+
   // ---------- start ----------
   function renderGreeting() {
     const h = now().getHours();
@@ -858,5 +1098,6 @@
   const firstName = state.profile && state.profile.name ? String(state.profile.name).split(' ')[0] : '';
   say('bot', (firstName ? 'Hey ' + firstName + '. ' : "Hey, I'm Deacon Plate. ") + "Tell me what you ate or what you did at the gym and I'll keep track. Or just ask where to eat.");
   if (!state.onboarded) openSetup(0);
+  renderOffline();
   window.DeaconPlate = { state, send }; // handy for testing from the browser console
 })();

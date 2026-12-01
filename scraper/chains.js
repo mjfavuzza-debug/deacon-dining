@@ -1,7 +1,7 @@
 // National chains on campus. Their menus do not change daily, so the numbers
 // are typed in from each chain's own nutrition page.
 // Chick-fil-A source: https://www.chick-fil-a.com/nutrition-allergens (read Nov 16, 2026)
-// Subway is not here yet: its numbers are in a PDF. See PLAN.md step 6.
+// Subway is not listed among Wake's dining locations as of Dec 1, 2026, so it is left out.
 const cfa = [
   // name, serving, cal, fat, carbs, protein, sodium
   ['Chick-fil-A Chicken Sandwich', '1 sandwich', 420, 16, 41, 29, 1470],
@@ -38,8 +38,8 @@ module.exports = function chains() {
     locations: [{
       id: 'cfa', name: 'Chick-fil-A', where: 'Benson Center', kind: 'chain',
       url: 'https://www.chick-fil-a.com/nutrition-allergens',
-      note: "Numbers from Chick-fil-A's own nutrition page, read Nov 16, 2026. Check posted hours on campus.",
-      meals: [{ name: 'Menu', hours: '', stations: Object.keys(stations).map((k) => ({ name: k, items: stations[k] })) }],
+      note: "Numbers from Chick-fil-A's own nutrition page, read Nov 16, 2026. Hours from dining.wfu.edu/locations/chick-fil-a, read Dec 1, 2026.",
+      meals: [{ name: 'Mon - Fri', hours: '7:30am-10pm', stations: Object.keys(stations).map((k) => ({ name: k, items: stations[k] })) }],
     }],
   };
 };

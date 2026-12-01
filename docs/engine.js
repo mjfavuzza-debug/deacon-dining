@@ -138,6 +138,7 @@
     if (r.flag) return 'extra'; // numbers on the dining site do not add up, so never auto-pick it
     if (TREAT.test(stationName) || TREAT.test(r.name)) return 'treat';
     if (EXTRA_STATION.test(stationName)) return 'extra';
+    if (/build your own|acai bowl/i.test(stationName)) return 'extra'; // single ingredients (a slice of bread, a cup of spinach), not a plate
     if (CONDIMENT.test(r.name)) return 'extra';
     if ((r.protein || 0) >= 12 && r.cal >= 100) return 'main';
     if (kind === 'hall' && COMPONENT_STATION.test(stationName)) return 'extra';
@@ -362,6 +363,7 @@
       let score = plate.score;
       if (am.status === 'open') score += 1; // somewhere you can eat now beats a better plate later
       if (loc.kind !== 'hall') score -= 0.1;
+      if (loc.kind === 'cafe') score -= 0.2; // coffee shops: fine for a quick bite, rarely the best meal
       if ((state.prefs.favPlaces || []).includes(loc.id)) score += 0.25;
       out.push({ loc, meal: am.meal, status: am.status, plate, score, target });
     }
@@ -581,6 +583,177 @@
     return Math.round(met * kg * (minutes / 60));
   }
 
+
+  // ---------- meal swipes and Food Dollars ----------
+  // Wake Forest 2026-27 plans, per semester, from dining.wfu.edu/home/meal-plans (read Dec 1, 2026).
+  // meals: total swipes (Old Golds come out of the same count) or, for weekly plans, swipes per week.
+  // oldGolds: a separate Old Gold count (Base only). Update this list each summer.
+  const PLANS = [
+    { id: 'freedom', name: 'Freedom', weekly: true, meals: 21, dollars: 400, note: '21 swipes a week, Old Golds included' },
+    { id: 'forestry', name: 'Forestry', weekly: true, meals: 21, dollars: 100, note: '21 dining hall swipes a week, no Old Golds' },
+    { id: 'blackplus', name: 'Black Plus', meals: 220, dollars: 300, note: '220 swipes, each one usable as an Old Gold' },
+    { id: 'base', name: 'Base', meals: 115, oldGolds: 70, dollars: 250, note: '115 meal swipes plus 70 Old Golds' },
+    { id: 'gold', name: 'Gold', meals: 150, dollars: 750, note: '150 swipes, up to 40 as Old Golds' },
+    { id: 'screamin', name: "Screamin'", meals: 110, dollars: 325, note: '110 swipes, up to 35 as Old Golds' },
+    { id: 'apartment', name: 'Apartment Style', meals: 60, dollars: 300, note: '60 swipes, up to 20 as Old Golds' },
+    { id: 'commuter', name: 'Commuter', meals: 35, dollars: 250, note: '35 swipes, up to 10 as Old Golds' },
+  ];
+  // Swipes expire at the end of each term. Food Dollars roll from fall to spring and expire at the end of spring.
+  const TERMS = [
+    { name: 'fall', start: '2026-08-18', end: '2026-12-15' },
+    { name: 'spring', start: '2027-01-09', end: '2027-05-05' },
+  ];
+  const HALL_NAMES = /^(the pit|north dining hall)$/i;
+  const dayNum = (k) => Math.floor(Date.parse(k + 'T12:00:00Z') / 86400000);
+
+  function termFor(now) {
+    const k = dayNum(dayKey(now));
+    return TERMS.find((t) => k <= dayNum(t.end)) || null;
+  }
+  function planById(id) { return PLANS.find((p) => p.id === id) || null; }
+  // The last Thursday on or before this day (weekly plans reload Thursday mornings).
+  function weekStart(now) {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    d.setDate(d.getDate() - ((d.getDay() - 4 + 7) % 7));
+    return dayKey(d);
+  }
+
+  // setup: {planId, fresh, meals, oldGolds, dollars, weekly}
+  function setupWallet(state, now, setup) {
+    const plan = planById(setup.planId);
+    const num = (v) => { const n = parseFloat(v); return isFinite(n) && n >= 0 ? n : 0; };
+    const w = {
+      planId: plan ? plan.id : '',
+      weekly: plan ? !!plan.weekly : !!setup.weekly,
+      meals: setup.fresh && plan ? plan.meals : Math.round(num(setup.meals)),
+      oldGolds: plan && plan.oldGolds ? (setup.fresh ? plan.oldGolds : Math.round(num(setup.oldGolds))) : null,
+      dollars: setup.fresh && plan ? plan.dollars : Math.round(num(setup.dollars) * 100) / 100,
+      setDay: dayKey(now),
+      week: weekStart(now),
+      log: [],
+    };
+    w.startMeals = w.meals; w.startOldGolds = w.oldGolds; w.startDollars = w.dollars;
+    state.wallet = w;
+    return w;
+  }
+
+  // Weekly plans start over each Thursday.
+  function refreshWallet(state, now) {
+    const w = state.wallet;
+    if (!w || !w.weekly) return;
+    const ws = weekStart(now);
+    if (w.week !== ws) {
+      const plan = planById(w.planId);
+      w.meals = plan ? plan.meals : (w.startMeals || 21);
+      w.week = ws;
+    }
+  }
+
+  // what: 'swipe' | 'oldgold' | 'dollars'. Returns a short note, or '' if there is no wallet.
+  function spend(state, now, what, amount, where) {
+    const w = state.wallet;
+    if (!w) return '';
+    refreshWallet(state, now);
+    const entry = { id: uid(), t: now.getTime(), what, where: where || '' };
+    if (what === 'dollars') {
+      const amt = Math.round(Math.max(0, parseFloat(amount) || 0) * 100) / 100;
+      if (!amt) return '';
+      entry.amt = amt;
+      w.dollars = Math.round((w.dollars - amt) * 100) / 100;
+      w.log.push(entry);
+      return 'Took $' + amt.toFixed(2) + ' off your Food Dollars ($' + w.dollars.toFixed(2) + ' left)';
+    }
+    if (what === 'oldgold' && w.oldGolds !== null && w.oldGolds !== undefined) {
+      w.oldGolds -= 1;
+      entry.from = 'oldGolds';
+      w.log.push(entry);
+      return 'Used 1 Old Gold (' + w.oldGolds + ' left)';
+    }
+    w.meals -= 1;
+    entry.from = 'meals';
+    w.log.push(entry);
+    w.log = w.log.slice(-200);
+    return 'Used 1 ' + (what === 'oldgold' ? 'Old Gold swipe' : 'meal swipe') + ' (' + w.meals + (w.weekly ? ' left this week' : ' left') + ')';
+  }
+
+  function unspend(state, id) {
+    const w = state.wallet;
+    if (!w) return false;
+    const i = w.log.findIndex((e) => e.id === id);
+    if (i === -1) return false;
+    const e = w.log[i];
+    if (e.what === 'dollars') w.dollars = Math.round((w.dollars + e.amt) * 100) / 100;
+    else if (e.from === 'oldGolds') w.oldGolds += 1;
+    else w.meals += 1;
+    w.log.splice(i, 1);
+    return true;
+  }
+
+  // A dining hall meal uses one swipe, once per visit (not once per dish).
+  function swipeForHall(state, now, locName) {
+    const w = state.wallet;
+    if (!w || !HALL_NAMES.test(String(locName || ''))) return '';
+    const recent = w.log.some((e) => e.what === 'swipe' && e.where === locName && now.getTime() - e.t < 2 * 3600000);
+    if (recent) return '';
+    return spend(state, now, 'swipe', 1, locName);
+  }
+
+  // Pace: are they on track to run out early, or to leave swipes unused?
+  function walletStatus(state, now) {
+    const w = state.wallet;
+    if (!w) return null;
+    refreshWallet(state, now);
+    const term = termFor(now);
+    const today = dayNum(dayKey(now));
+    const plan = planById(w.planId);
+    const out = { plan, term, lines: [], warn: [] };
+    const since = Math.max(0, today - dayNum(w.setDay));
+    if (!term) { out.lines.push('Add your balances again when the next semester starts.'); return out; }
+    const termStart = dayNum(term.start);
+    const daysLeft = Math.max(0, dayNum(term.end) - Math.max(today, termStart) + 1);
+    const endLabel = new Date(term.end + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    out.daysLeft = daysLeft;
+    out.endLabel = endLabel;
+    const between = today < termStart;
+    if (w.weekly) {
+      out.meals = { left: w.meals, text: w.meals + ' left this week. They reset Thursday morning.' };
+    } else {
+      const weeks = Math.max(1, daysLeft / 7);
+      const raw = w.meals / weeks;
+      const perWeek = raw >= 3 ? Math.round(raw) : Math.round(raw * 10) / 10;
+      const used = (w.startMeals || 0) - w.meals;
+      let text = between ? 'Your swipes start ' + new Date(term.start + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + '.' : 'About ' + perWeek + ' a week uses them all by ' + endLabel + ', when they expire.';
+      if (!between && since >= 3 && used > 0) {
+        const rate = used / since; // per day
+        const runOutIn = w.meals / rate;
+        if (runOutIn < daysLeft - 2) {
+          const d = new Date(now.getTime() + runOutIn * 86400000);
+          out.warn.push('At your pace your swipes run out around ' + d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) + ', before they expire ' + endLabel + '.');
+        } else if (since >= 7 && w.meals - rate * daysLeft >= 10) {
+          out.warn.push('At your pace about ' + Math.round(w.meals - rate * daysLeft) + ' swipes go unused when they expire ' + endLabel + '. Use spares on Old Gold combos or bring a friend.');
+        }
+      }
+      out.meals = { left: w.meals, start: w.startMeals, text };
+      if (w.oldGolds !== null && w.oldGolds !== undefined) out.oldGolds = { left: w.oldGolds, start: w.startOldGolds };
+    }
+    // Food Dollars last the school year. In the fall, the spring semester adds the plan's dollars again.
+    const yearEnd = TERMS[TERMS.length - 1];
+    const dLeftYear = Math.max(1, dayNum(yearEnd.end) - today + 1);
+    const springAdds = term.name === 'fall' && plan ? plan.dollars : 0;
+    const spentD = (w.startDollars || 0) - w.dollars;
+    let dText = '$' + w.dollars.toFixed(2) + ' left' + (springAdds ? ', plus $' + springAdds + ' more when spring starts' : '') + '. They last until May 5.';
+    if (since >= 3 && spentD > 0) {
+      const rate = spentD / since;
+      const runOut = (w.dollars + springAdds) / rate;
+      if (runOut < dLeftYear - 7) {
+        const d = new Date(now.getTime() + runOut * 86400000);
+        out.warn.push('At your pace your Food Dollars run out around ' + d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined }) + '. That is about $' + rate.toFixed(2) + ' a day.');
+      }
+    }
+    out.dollars = { left: w.dollars, start: w.startDollars, springAdds, text: dText };
+    return out;
+  }
+
   // ---------- actions (what the chat can do to your day) ----------
   let idCounter = 0;
   function uid() { idCounter += 1; return Date.now().toString(36) + '-' + idCounter; }
@@ -605,6 +778,8 @@
         if (!r) { res.notes.push('Skipped one item I could not match to the menu.'); continue; }
         const e = logFood(state, now, r, num(a.servings) || 1, ref.loc);
         res.notes.push('Logged ' + e.name + (e.servings !== 1 ? ' x' + e.servings : '') + ': ' + e.cal + ' cal, ' + e.protein + 'g protein');
+        const sw = swipeForHall(state, now, ref.loc);
+        if (sw) res.notes.push(sw);
       } else if (a.type === 'log_custom') {
         const e = logFood(state, now, { name: String(a.name || 'Food').slice(0, 80), cal: num(a.cal), protein: num(a.protein), carbs: num(a.carbs), fat: num(a.fat) }, 1, 'off menu');
         e.est = true;
@@ -654,6 +829,11 @@
           items.push({ id: ref.id, servings: s, name: r.name, station: ref.station || '', serving: r.serving, cal: Math.round(r.cal * s), protein: Math.round((r.protein || 0) * s) });
         }
         if (items.length) res.plates.push({ locName, title: a.title || '', plate: { items, totals: round(t) } });
+      } else if (a.type === 'spend') {
+        if (!state.wallet) { res.notes.push('Nothing to update. Set up your meal plan in the Wallet first.'); continue; }
+        const what = ['swipe', 'oldgold', 'dollars'].includes(a.what) ? a.what : 'dollars';
+        const note = spend(state, now, what, what === 'dollars' ? num(a.amount) : 1, String(a.place || '').slice(0, 40));
+        if (note) res.notes.push(note); else res.notes.push('Skipped: I need a dollar amount.');
       } else if (a.type === 'plan_day') {
         res.planDay = true;
       } else if (a.type === 'recommend') {
@@ -697,6 +877,7 @@
       'Favorite dishes (suggest these when they are served): ' + ((state.prefs.likes || []).join('; ') || 'none yet') + '. Disliked dishes (never suggest): ' + ((state.prefs.dislikes || []).join('; ') || 'none') + '.',
       'Today so far: eaten ' + t.eaten.cal + ' cal and ' + t.eaten.protein + 'g protein; burned ' + t.burned + ' cal in workouts; ' + t.left + ' cal left. A good next meal is about ' + target.cal + ' cal with at least ' + target.protein + 'g protein.',
       "Today's log:\n" + log,
+      walletLine(state, now),
       '',
       'MENU being served. Each line is: number|name|station|serving|calories|protein g|carbs g|fat g',
       ctx.text,
@@ -714,6 +895,8 @@
       '{"type":"taste","n":<menu number>,"like":true}  when the student says they love or hate a dish ("like":false = never suggest it again). For a dish not on today\'s menu use "name" instead of "n".',
       '{"type":"set_prefs","diet":"any|vegetarian|vegan","noPork":false,"noGluten":false,"avoid":["peanut"]}',
       '{"type":"undo"}  remove the last logged entry.',
+      '{"type":"spend","what":"dollars|swipe|oldgold","amount":9.5,"place":"Zick\'s"}  when the student says they spent Food Dollars, used a meal swipe or an Old Gold. Logging food at the Pit or North already uses a swipe, so do not add one for that.',
+      'PHOTOS: if the student sends a photo of food, name what you see and match it to items being served at places that are open now. Send ONE suggest_plate titled "From your photo" with your best matches and servings. Do NOT use log_food for a photo; the student taps "I ate this" to confirm. If something in the photo is not on the menu, say so and offer to log it as an estimate. If the photo is not food, say so kindly.',
       'Rules: Only use menu numbers that appear above. Never invent nutrition numbers for menu items. Prefer places that are OPEN NOW. After a workout, lean the next meal toward protein and say why in a few words. The app prints the numbers for anything you log, so keep "reply" to one to three sentences and do not repeat totals. Be upbeat and brief. You are not a doctor or dietitian. If the student describes skipping meals to compensate, eating very little, or anything that sounds unhealthy, do not help with that; say kindly that you would rather help them fuel well, and suggest talking to Deacon Health.',
     ].join('\n');
     return { text, index: ctx.index };
@@ -759,8 +942,21 @@
     const burn = s.match(/burn(?:ed|t)?\s*(?:about|around|like)?\s*(\d{2,4})/) || s.match(/(\d{2,4})\s*(?:cal|kcal)\w*\s*burn/);
     const mins = s.match(/(\d{1,3})\s*(?:min|minutes)/) || (s.match(/(\d(?:\.\d)?)\s*(?:hr|hour)/) ? [null, String(Math.round(parseFloat(s.match(/(\d(?:\.\d)?)\s*(?:hr|hour)/)[1]) * 60))] : null);
     const activity = (s.match(/run|ran|jog|lift|weights|gym|basketball|soccer|walk|bike|cycl|swim|tennis|pickleball|golf|yoga|hike|row|elliptical|cardio|workout|worked out/) || [])[0];
+    const money = s.match(/\$\s?(\d+(?:\.\d{1,2})?)/) || s.match(/(\d+(?:\.\d{1,2})?)\s*(?:food )?dollars/);
     if (/^\s*undo|remove (the )?last|take that back/.test(s)) {
       actions.push({ type: 'undo' });
+    } else if (money && /spent|paid|spend|cost|charged/.test(s)) {
+      const place = menu.locations.find((l) => s.includes(l.name.toLowerCase().replace(/^the /, '')));
+      actions.push({ type: 'spend', what: 'dollars', amount: parseFloat(money[1]), place: place ? place.name : '' });
+      reply = state.wallet ? 'Got it.' : 'Set up your meal plan in the Wallet first and I will keep track.';
+    } else if (/old gold/.test(s) && /used|swiped|got|spent/.test(s)) {
+      actions.push({ type: 'spend', what: 'oldgold' });
+      reply = 'Got it.';
+    } else if (/\b(used|spent) (a |one )?(meal )?swipe|\bswiped\b/.test(s)) {
+      actions.push({ type: 'spend', what: 'swipe' });
+      reply = 'Got it.';
+    } else if (/swipes?|food dollars|old golds?|balance|meal plan/.test(s) && /how many|left|balance|how much|\?/.test(s)) {
+      reply = state.wallet ? walletLine(state, now) : 'Set up your meal plan in the Wallet and I will track your swipes and Food Dollars.';
     } else if (burn || (activity && mins)) {
       const name = activity ? activity.replace('ran', 'run').replace('worked out', 'workout') : 'workout';
       actions.push({ type: 'log_exercise', name: name.charAt(0).toUpperCase() + name.slice(1), minutes: mins ? parseInt(mins[1], 10) : 0, calories: burn ? parseInt(burn[1], 10) : 0 });
@@ -792,7 +988,13 @@
     return { reply, actions, index };
   }
 
-  const Engine = { placeTiming, calcGoals, planDay, setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
+  function walletLine(state, now) {
+    const st = walletStatus(state, now);
+    if (!st) return 'Meal plan: not set up (the student can set it up in the Wallet).';
+    return 'Meal plan' + (st.plan ? ' (' + st.plan.name + ')' : '') + ': ' + (st.meals ? st.meals.left + ' swipes left' + (state.wallet.weekly ? ' this week' : '') : '') + (st.oldGolds ? ', ' + st.oldGolds.left + ' Old Golds' : '') + ', $' + state.wallet.dollars.toFixed(2) + ' Food Dollars. ' + st.warn.join(' ');
+  }
+
+  const Engine = { PLANS, TERMS, planById, termFor, setupWallet, refreshWallet, spend, unspend, swipeForHall, walletStatus, walletLine, placeTiming, calcGoals, planDay, setTaste, menuTrends, fmtClock, placeStatus, weekSummary, parseHours, parseDays, mealStatus, activeMeal, mealLabel, okForPrefs, role, mealItems, buildPlate, DEFAULT_GOALS, dayKey, newState, dayLog, dayTotals, mealsLeft, mealTarget, rankLocations, estimateBurn, logFood, applyActions, buildMenuContext, buildSystemPrompt, parseModelReply, localBrain, findMenuItem };
   if (typeof module !== 'undefined' && module.exports) module.exports = Engine;
   else root.Engine = Engine;
 })(typeof window !== 'undefined' ? window : globalThis);

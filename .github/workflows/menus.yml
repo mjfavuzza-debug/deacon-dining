@@ -4,6 +4,9 @@ on:
     - cron: '17 9 * * *'    # about 4:17 or 5:17 am Eastern, every day
     - cron: '17 14 * * *'   # second try mid-morning in case the first one was early
   workflow_dispatch: {}
+  push:
+    branches: [main]
+    paths: ['scraper/**']
 permissions:
   contents: write
 jobs:
