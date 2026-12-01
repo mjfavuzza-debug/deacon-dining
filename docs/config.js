@@ -3,6 +3,4 @@
 // Leave it blank and the chat falls back to each person's own key, or the built-in brain.
 window.DEACON_CONFIG = {
   relayUrl: 'https://deacon-plate.mjfavuzza.workers.dev/',
-  // The Google sign-in client ID from Google Cloud (public, not a secret). Blank = guests only.
-  googleClientId: '',
 };

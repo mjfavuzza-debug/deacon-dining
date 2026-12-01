@@ -7,10 +7,7 @@
   const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', claude: 'claude-haiku-5-5' };
   // Tried in this order when the model box in settings is blank. Names from ai.google.dev/gemini-api/docs/models, Nov 16, 2026.
   const RELAY_URL = ((window.DEACON_CONFIG || {}).relayUrl || '').trim();
-  const RELAY_BASE = RELAY_URL.replace(/\/+$/, '');
-  const GOOGLE_CLIENT_ID = ((window.DEACON_CONFIG || {}).googleClientId || '').trim();
-  const SYNC_KEYS = ['profile', 'goals', 'goalsSet', 'mode', 'prefs', 'days', 'workoutPlan', 'weightLb', 'onboarded', 'aiV2', 'updatedAt'];
-  let syncTimer = null;
+
   const GEMINI_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -40,11 +37,8 @@
     while (keys.length > 14) delete fresh.days[keys.shift()];
     return fresh;
   }
-  function save(localOnly) {
-    if (!localOnly) state.updatedAt = Date.now();
-    try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* ignore */ }
-    if (!localOnly && typeof queueSync === 'function') queueSync();
-  }
+  // Everything is saved in this browser only. Nothing about the person goes to a server.
+  function save() { try { localStorage.setItem(STORE, JSON.stringify(state)); } catch (e) { /* ignore */ } }
 
   const state = load();
   const chat = []; // {who, text, notes, cards}
@@ -613,37 +607,7 @@
   $('#settings-form').addEventListener('submit', saveSettings);
   $('#clear-day').addEventListener('click', () => { E.dayLog(state, now()).length = 0; save(); $('#settings').close(); refreshAll(); say('bot', "Cleared today's log."); });
 
-  // ---------- accounts and first-visit setup ----------
-
-  async function relayPost(path, body) {
-    const res = await fetch(RELAY_BASE + path, {
-      method: 'POST',
-      headers: Object.assign({ 'Content-Type': 'application/json' }, state.account && state.account.session ? { Authorization: 'Bearer ' + state.account.session } : {}),
-      body: JSON.stringify(body || {}),
-    });
-    const j = await res.json().catch(() => ({}));
-    if (res.status === 401 && path !== '/auth/google') { state.account = null; save(true); renderAccountBits(); }
-    if (!res.ok) throw new Error(j.error || 'The Deacon Plate server answered with an error (' + res.status + ').');
-    return j;
-  }
-  function syncable() { const o = {}; for (const k of SYNC_KEYS) if (state[k] !== undefined) o[k] = state[k]; return o; }
-  function applyRemote(profile) {
-    if (!profile) return;
-    for (const k of SYNC_KEYS) if (profile[k] !== undefined) state[k] = profile[k];
-    state.prefs = Object.assign(E.newState().prefs, state.prefs || {});
-  }
-  function queueSync() {
-    if (!state.account || !state.account.session || !RELAY_BASE) return;
-    clearTimeout(syncTimer);
-    syncTimer = setTimeout(() => { relayPost('/profile/save', { profile: syncable(), updatedAt: state.updatedAt }).catch(() => {}); }, 1500);
-  }
-  async function pullRemote() {
-    if (!state.account || !state.account.session || !RELAY_BASE) return;
-    try {
-      const j = await relayPost('/profile/get');
-      if (j.profile && (j.updatedAt || 0) > (state.updatedAt || 0)) { applyRemote(j.profile); save(true); refreshAll(); }
-    } catch (e) { /* offline: keep what's on this device */ }
-  }
+  // ---------- first-visit setup (saved on this device only) ----------
 
   // Wizard state (only while the setup screen is open)
   const ob = { step: 0, draft: null };
@@ -653,7 +617,7 @@
   function openSetup(step) {
     const p = state.profile || {};
     ob.draft = {
-      name: p.name || (state.account && state.account.name) || '', age: p.age || '', heightFt: p.heightFt || '', heightIn: p.heightIn === 0 ? 0 : (p.heightIn || ''), weightLb: p.weightLb || '',
+      name: p.name || '', age: p.age || '', heightFt: p.heightFt || '', heightIn: p.heightIn === 0 ? 0 : (p.heightIn || ''), weightLb: p.weightLb || '',
       sex: p.sex || '', activity: p.activity || '', bodyType: p.bodyType || '', goal: p.goal || '',
       calUrl: state.calUrl || '', diet: state.prefs.diet || 'any', noPork: !!state.prefs.noPork, noGluten: !!state.prefs.noGluten,
       avoid: (state.prefs.avoid || []).slice(), favPlaces: (state.prefs.favPlaces || []).slice(), avoidPlaces: (state.prefs.avoidPlaces || []).slice(),
@@ -687,14 +651,11 @@
     const dots = '<ol class="ob-steps" aria-label="Setup progress">' + STEPS.map((s, i) => '<li class="' + (i < ob.step ? 'done' : i === ob.step ? 'now' : '') + '"' + (i === ob.step ? ' aria-current="step"' : '') + '>' + s + '</li>').join('') + '</ol>';
     let body = '';
     if (ob.step === 0) {
-      const signedIn = state.account && state.account.session;
       body = '<div class="ob-welcome"><div class="ob-brand"><span>D</span>eacon Plate</div>' +
         '<h1>Where to eat at Wake, what to get, and how it fits your day.</h1>' +
-        '<p class="ob-lede">Answer a few questions and it builds your plates around your goals, your classes and what you like.</p>' +
-        (signedIn ? '<p class="ob-signed">Signed in as <b>' + esc(state.account.email) + '</b></p><button class="gold big-btn" data-ob="next">Continue</button>'
-          : '<div class="ob-auth"><div id="gsi-btn"></div><p class="ob-err" id="ob-err" role="alert"></p>' +
-            '<button class="link-btn" data-ob="guest">Continue as a guest</button>' +
-            '<p class="hint">Signing in with Google saves your profile so it works on your phone and laptop. Deacon Plate only gets your name and email, never your password. As a guest, everything stays on this device.</p></div>') +
+        '<p class="ob-lede">Answer a few questions and it builds your plates around your goals, your classes and what you like. It takes about a minute.</p>' +
+        '<button class="gold big-btn" data-ob="next">Get started</button>' +
+        '<p class="hint ob-private">Everything you enter stays on this device. Deacon Plate has no accounts and keeps nothing about you on a server.</p>' +
         '</div>';
     } else if (ob.step === 1) {
       body = '<h2>About you</h2><p class="ob-sub">Used only to estimate how much you should eat each day.</p>' +
@@ -727,7 +688,6 @@
       (ob.step === 2 ? '<button class="quiet dark" data-ob="skip">Skip for now</button>' : '') +
       '<button class="gold" data-ob="next">' + (ob.step === 3 ? "Let's eat" : 'Next') + '</button></div><p class="ob-err" id="ob-err" role="alert"></p>';
     $('#onboard').innerHTML = '<div class="ob-card' + (ob.step === 0 ? ' ob-first' : '') + '" role="dialog" aria-modal="true" aria-label="Set up Deacon Plate">' + dots + body + nav + '</div>';
-    if (ob.step === 0 && !(state.account && state.account.session)) mountGoogleButton();
     const first = $('#onboard input, #onboard .opt');
     if (first && ob.step > 0) first.focus({ preventScroll: true });
     $('#onboard').scrollTop = 0;
@@ -769,63 +729,12 @@
     say('bot', 'All set, ' + first + '. Your goal is ' + state.goals.cal.toLocaleString('en-US') + ' calories and ' + state.goals.protein + 'g of protein a day. The ticket up top is what I would eat right now.' + (state.calUrl ? ' Tap "Plan my whole day" to fit meals around your classes.' : ''));
   }
 
-  // Google's sign-in button. It only works on the real site, not on a file opened from a laptop.
-  let gsiReady = null;
-  function loadGsi() {
-    if (gsiReady) return gsiReady;
-    gsiReady = new Promise((resolve, reject) => {
-      if (window.google && window.google.accounts) return resolve();
-      const sc = document.createElement('script');
-      sc.src = 'https://accounts.google.com/gsi/client';
-      sc.async = true;
-      sc.onload = () => resolve();
-      sc.onerror = () => reject(new Error('Google sign-in could not load.'));
-      document.head.appendChild(sc);
-    });
-    return gsiReady;
-  }
-  async function mountGoogleButton() {
-    const box = $('#gsi-btn');
-    if (!box) return;
-    const fail = (msg) => { box.innerHTML = '<p class="hint">' + esc(msg) + '</p>'; };
-    if (!GOOGLE_CLIENT_ID || !RELAY_BASE) return fail('Sign in with Google is not turned on yet. Continue as a guest for now.');
-    if (location.protocol === 'file:') return fail('Google sign-in only works on the website, not a file on this computer.');
-    try {
-      await loadGsi();
-      window.google.accounts.id.initialize({ client_id: GOOGLE_CLIENT_ID, callback: onGoogleCredential, ux_mode: 'popup', auto_select: false, itp_support: true });
-      window.google.accounts.id.renderButton(box, { theme: 'filled_black', size: 'large', shape: 'pill', text: 'continue_with', width: 300 });
-    } catch (e) { fail(e.message + ' Continue as a guest for now.'); }
-  }
-  async function onGoogleCredential(resp) {
-    const err = $('#ob-err');
-    if (err) err.textContent = 'Signing you in...';
-    try {
-      const j = await relayPost('/auth/google', { credential: resp.credential });
-      state.account = { session: j.session, email: j.user.email, name: j.user.name, picture: j.user.picture };
-      if (j.profile && j.profile.onboarded) {
-        // Welcome back: their saved profile comes with them.
-        applyRemote(j.profile);
-        save(true);
-        closeSetup();
-        refreshAll();
-        say('bot', 'Welcome back, ' + String((state.profile && state.profile.name) || j.user.name || '').split(' ')[0] + '. Your profile is loaded.');
-        return;
-      }
-      save(true);
-      openSetup(1);
-    } catch (e) {
-      if (err) err.textContent = e.message + ' You can continue as a guest.';
-    }
-  }
-
   function renderAccountBits() {
     const box = $('#account-box');
     if (!box) return;
-    const a = state.account;
-    box.innerHTML = (a && a.session
-      ? '<p>Signed in with Google as <b>' + esc(a.email) + '</b>. Your profile, goals and log are saved to your account.</p><div class="row"><button type="button" class="quiet dark small" data-acct="signout">Sign out</button><button type="button" class="quiet dark small danger" data-acct="delete">Delete my account</button></div>'
-      : '<p>You are using Deacon Plate as a guest, so everything is saved on this device only.</p><div class="row"><button type="button" class="quiet dark small" data-acct="signin">Sign in with Google</button></div>') +
-      '<div class="row"><button type="button" class="quiet dark small" data-acct="edit">Edit my profile</button><button type="button" class="quiet dark small" data-acct="reset">Start over on this device</button></div>';
+    const p = state.profile || {};
+    box.innerHTML = '<p>' + (p.name ? esc(p.name) + ', ' : '') + 'your profile, goals and log are saved on this device only. Using another phone or laptop means setting up there too.</p>' +
+      '<div class="row"><button type="button" class="quiet dark small" data-acct="edit">Edit my profile</button><button type="button" class="quiet dark small danger" data-acct="reset">Erase everything on this device</button></div>';
   }
 
   $('#onboard').addEventListener('click', (ev) => {
@@ -844,7 +753,6 @@
     const a = t.dataset.ob;
     if (!a) return;
     readStepInputs();
-    if (a === 'guest') { state.account = null; save(true); openSetup(1); return; }
     if (a === 'back') { ob.step = Math.max(0, ob.step - 1); drawSetup(); return; }
     if (a === 'skip') { d.calUrl = ''; ob.step = 3; drawSetup(); return; }
     if (a === 'next') {
@@ -864,18 +772,9 @@
     if (!t) return;
     const what = t.dataset.acct;
     if (what === 'edit') { $('#settings').close(); openSetup(1); }
-    if (what === 'signin') { $('#settings').close(); openSetup(0); }
-    if (what === 'signout') { state.account = null; save(true); renderAccountBits(); }
-    if (what === 'reset' && window.confirm('Erase your profile, goals and log from this device and start setup again?')) {
+    if (what === 'reset' && window.confirm('Erase your profile, goals, likes and log from this device and start setup again? This cannot be undone.')) {
       try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ }
       location.reload();
-    }
-    if (what === 'delete' && window.confirm('Delete your Deacon Plate account? Your saved profile, goals and log are erased from the server. This cannot be undone.')) {
-      try {
-        await relayPost('/profile/delete');
-        try { localStorage.removeItem(STORE); } catch (e) { /* ignore */ }
-        location.reload();
-      } catch (e) { window.alert(e.message); }
     }
   });
 
@@ -885,6 +784,6 @@
   refreshAll();
   const firstName = state.profile && state.profile.name ? String(state.profile.name).split(' ')[0] : '';
   say('bot', (firstName ? 'Hey ' + firstName + '. ' : "Hey, I'm Deacon Plate. ") + "Tell me what you ate or what you did at the gym and I'll keep track. Or just ask where to eat.");
-  if (!state.onboarded) openSetup(0); else pullRemote();
+  if (!state.onboarded) openSetup(0);
   window.DeaconPlate = { state, send }; // handy for testing from the browser console
 })();

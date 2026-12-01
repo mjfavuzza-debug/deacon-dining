@@ -4,7 +4,7 @@ An agent for Wake Forest students that answers three questions: where should I e
 
 ## What it does
 
-- First visit: sign in with Google (or continue as a guest), then a short setup for body stats and goal (cut, maintain or bulk), calendar, diet, allergies, and favorite or skipped places. Goals come from the Mifflin-St Jeor formula with safe minimums.
+- First visit: a short setup for body stats and goal (cut, maintain or bulk), calendar, diet, allergies, and favorite or skipped places. Goals come from the Mifflin-St Jeor formula with safe minimums. Everything is saved in the person's own browser; there are no accounts.
 
 - Reads today's menus and nutrition for the Pit, North Dining Hall, Zick's, La Sabrosa and Shorty's from dining.wfu.edu, plus a fixed Chick-fil-A menu.
 - Picks the best place that is open and builds a plate that fits your calorie and protein goals.
@@ -24,7 +24,7 @@ Double-click `docs/index.html`. It opens in your browser and works offline with 
 | Places | `scraper/locations.js`, `scraper/chains.js` | The list of places, and the Chick-fil-A numbers |
 | Brain | `docs/engine.js` | Hours, plate building, tracking, chat actions, the AI prompt |
 | Page | `docs/index.html`, `docs/app.js`, `docs/style.css` | What you see, plus the calls to Gemini or Claude |
-| Relay | `worker/worker.js`, `docs/config.js` | A Cloudflare Worker that holds the Claude key, reads Google Calendar links, checks Google sign-ins, and stores account profiles in Cloudflare KV (`PROFILES`) |
+| Relay | `worker/worker.js`, `docs/config.js` | A Cloudflare Worker that holds the Claude key and reads Google Calendar links for the planner |
 | Schedule | `.github/workflows/menus.yml` on GitHub | Has GitHub run the collector every morning. A spare copy is in `setup/` |
 | Tests | `tests/test.js`, `tests/page-test.js` | Checks that everything still works |
 
